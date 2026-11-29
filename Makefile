@@ -11,7 +11,7 @@ PORT ?= 8001
 UVRUN := $(UV) run --extra $(TORCH)
 
 .PHONY: help install hooks cpu gpu test test-fast lint format typecheck check \
-        prepare-data train eval export benchmark serve viewer cameras camera watch events clean
+        prepare-data train eval export benchmark serve viewer cameras camera watch events \n        broker broker-stop mqtt-listen webhook-receiver clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -85,6 +85,18 @@ watch:  ## Detect on one camera and record events: make watch CAMERA=phone-rtsp
 
 events:  ## Show the newest stored events
 	$(UVRUN) ppe events
+
+broker:  ## Start the Mosquitto MQTT broker in Docker
+	docker compose -f docker/docker-compose.yml up -d mosquitto
+
+broker-stop:  ## Stop the Mosquitto broker
+	docker compose -f docker/docker-compose.yml stop mosquitto
+
+mqtt-listen:  ## Print events as they arrive over MQTT
+	$(UVRUN) python scripts/mqtt_listen.py
+
+webhook-receiver:  ## Run a local webhook receiver on :9000 that checks signatures
+	$(UVRUN) python scripts/webhook_receiver.py
 
 clean:  ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

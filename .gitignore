@@ -12,7 +12,9 @@ runs/
 *.mkv
 
 # Reports and outputs
-outputs/
+# Top-level generated files only. Anchored with a leading / so it does not
+# also hide the src/ppe/outputs package.
+/outputs/
 reports/
 !reports/.gitkeep
 

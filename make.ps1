@@ -107,6 +107,10 @@ $targets = [ordered]@{
     'camera'       = 'Probe one camera and log reconnects: .\make.ps1 camera phone-rtsp'
     'watch'        = 'Detect on one camera and record events: .\make.ps1 watch phone-rtsp'
     'events'       = 'Show the newest stored events'
+    'broker'       = 'Start the Mosquitto MQTT broker in Docker'
+    'broker-stop'  = 'Stop the Mosquitto broker'
+    'mqtt-listen'  = 'Print events as they arrive over MQTT'
+    'webhook-receiver' = 'Run a local webhook receiver on :9000 that checks signatures'
     'clean'        = 'Remove caches and build artefacts'
 }
 
@@ -170,6 +174,10 @@ switch ($Target) {
         Invoke-Uv (@('run', '--extra', $script:Torch, 'ppe', 'watch') + $Rest)
     }
     'events'       { Invoke-Uv (@('run', '--extra', $script:Torch, 'ppe', 'events') + $Rest) }
+    'broker'       { docker compose -f docker/docker-compose.yml up -d mosquitto; exit $LASTEXITCODE }
+    'broker-stop'  { docker compose -f docker/docker-compose.yml stop mosquitto; exit $LASTEXITCODE }
+    'mqtt-listen'  { Invoke-Uv (@('run', '--extra', $script:Torch, 'python', 'scripts/mqtt_listen.py') + $Rest) }
+    'webhook-receiver' { Invoke-Uv (@('run', '--extra', $script:Torch, 'python', 'scripts/webhook_receiver.py') + $Rest) }
     'clean'        {
         foreach ($p in @('.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov',
                          '.coverage', 'coverage.xml')) {

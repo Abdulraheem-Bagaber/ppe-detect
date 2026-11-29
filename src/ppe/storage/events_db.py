@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -38,11 +38,28 @@ CREATE TABLE IF NOT EXISTS events (
     zone_id        TEXT,
     frame_index    INTEGER NOT NULL,
     stream_time_s  REAL NOT NULL,          -- seconds into the source when it fired
-    box            TEXT NOT NULL           -- JSON [x1, y1, x2, y2] in pixels
+    box            TEXT NOT NULL,          -- JSON [x1, y1, x2, y2] in pixels
+    detected_at    TEXT                    -- wall-clock UTC when the engine fired it
 );
 CREATE INDEX IF NOT EXISTS events_by_camera_time ON events (camera_id, timestamp);
 CREATE INDEX IF NOT EXISTS events_by_type_time   ON events (type, timestamp);
+
+-- One row per (event, output): the delivery ledger. Written in the same
+-- transaction as the event, so an event can never exist without a record of
+-- where it still has to go. `pending` rows are retried after a restart.
+CREATE TABLE IF NOT EXISTS outbox (
+    event_id    TEXT NOT NULL,
+    output      TEXT NOT NULL,              -- webhook | mqtt | milestone
+    status      TEXT NOT NULL CHECK (status IN ('pending', 'sent', 'failed')),
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    last_error  TEXT,
+    updated_at  TEXT,
+    PRIMARY KEY (event_id, output)
+);
+CREATE INDEX IF NOT EXISTS outbox_by_status ON outbox (status);
 """
+
+PENDING, SENT, FAILED = "pending", "sent", "failed"
 
 GROUPABLE = frozenset({"type", "camera_id"})
 
@@ -64,6 +81,7 @@ class StoredEvent:
     frame_index: int = 0
     stream_time_s: float = 0.0
     box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+    detected_at: str | None = None
 
     def to_json(self) -> dict[str, object]:
         """The wire format: what a webhook or MQTT subscriber receives."""
@@ -100,6 +118,10 @@ class EventStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
+            # Databases from before `detected_at` existed: add the column.
+            columns = {row[1] for row in db.execute("PRAGMA table_info(events)")}
+            if columns and "detected_at" not in columns:
+                db.execute("ALTER TABLE events ADD COLUMN detected_at TEXT")
             db.executescript(SCHEMA)
 
     @contextmanager
@@ -114,10 +136,11 @@ class EventStore:
 
     # --- writing ---------------------------------------------------------
 
-    def add(self, event: StoredEvent) -> None:
+    def add(self, event: StoredEvent, outputs: Sequence[str] = ()) -> None:
+        """Store an event, plus one `pending` outbox row per output, atomically."""
         with self._connect() as db:
             db.execute(
-                "INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     event.event_id,
                     event.camera_id,
@@ -132,8 +155,73 @@ class EventStore:
                     event.frame_index,
                     event.stream_time_s,
                     json.dumps(list(event.box)),
+                    _iso(event.detected_at),
                 ),
             )
+            db.executemany(
+                "INSERT INTO outbox (event_id, output, status, updated_at) VALUES (?,?,?,?)",
+                [(event.event_id, output, PENDING, _now()) for output in outputs],
+            )
+
+    # --- the outbox --------------------------------------------------------
+
+    def pending_deliveries(self) -> list[tuple[str, str, int]]:
+        """(event_id, output, attempts so far) for everything not yet delivered."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT event_id, output, attempts FROM outbox WHERE status = ? ORDER BY rowid",
+                (PENDING,),
+            )
+            return [(r[0], r[1], int(r[2])) for r in rows]
+
+    def record_attempt(
+        self, event_id: str, output: str, *, status: str, attempts: int, error: str | None = None
+    ) -> None:
+        """Update one delivery after an attempt: still pending, sent, or failed."""
+        if status not in {PENDING, SENT, FAILED}:
+            msg = f"unknown outbox status {status!r}"
+            raise ValueError(msg)
+        with self._connect() as db:
+            db.execute(
+                "UPDATE outbox SET status = ?, attempts = ?, last_error = ?, updated_at = ? "
+                "WHERE event_id = ? AND output = ?",
+                (status, attempts, error, _now(), event_id, output),
+            )
+
+    def deliveries(self, event_id: str) -> dict[str, tuple[str, int, str | None]]:
+        """output -> (status, attempts, last_error) for one event."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT output, status, attempts, last_error FROM outbox WHERE event_id = ?",
+                (event_id,),
+            )
+            return {r[0]: (r[1], int(r[2]), r[3]) for r in rows}
+
+    def outbox_counts(self) -> dict[str, int]:
+        """status -> number of deliveries. For the dashboard and the logs."""
+        with self._connect() as db:
+            rows = db.execute("SELECT status, COUNT(*) FROM outbox GROUP BY status")
+            return {r[0]: int(r[1]) for r in rows}
+
+    # --- retention ---------------------------------------------------------
+
+    def delete_older_than(self, cutoff: datetime | str) -> list[str]:
+        """Delete events (and their outbox rows) confirmed before ``cutoff``.
+
+        Returns the snapshot paths of the deleted events so the caller can
+        remove the files. Rows go first: a crash between the two leaves an
+        orphan file (harmless, swept next time) rather than a row pointing at
+        a missing image.
+        """
+        boundary = to_utc_iso(cutoff)
+        with self._connect() as db:
+            old = db.execute(
+                "SELECT event_id, snapshot_path FROM events WHERE timestamp < ?", (boundary,)
+            ).fetchall()
+            ids = [(row[0],) for row in old]
+            db.executemany("DELETE FROM outbox WHERE event_id = ?", ids)
+            db.executemany("DELETE FROM events WHERE event_id = ?", ids)
+        return [row[1] for row in old if row[1]]
 
     # --- reading ---------------------------------------------------------
 
@@ -227,4 +315,9 @@ def _from_row(row: sqlite3.Row) -> StoredEvent:
         frame_index=row["frame_index"],
         stream_time_s=row["stream_time_s"],
         box=(box[0], box[1], box[2], box[3]),
+        detected_at=row["detected_at"],
     )
+
+
+def _now() -> str:
+    return to_utc_iso(datetime.now(UTC))

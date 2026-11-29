@@ -102,6 +102,29 @@ storage:
   db_path: data/events.db       # SQLite file; data/ is git-ignored
   snapshot_dir: data/events     # <camera>/<date>/<event_id>.jpg, faces blurred
   jpeg_quality: 85
+  retention_days: 30            # older events + snapshots deleted at startup, then daily
+  queue_size: 256               # events waiting to be written; full = drop oldest (counted)
+
+outputs:
+  # Where events go after they are stored. Each output has its own worker,
+  # so one being down never delays the others. Every delivery is tracked in
+  # the `outbox` table; pending ones are retried after a restart.
+  queue_size: 1000              # full = drop oldest (counted; still in the outbox)
+  retry_delays_s: [1, 2, 4, 8]  # 5 attempts in total, then marked failed
+  webhook:
+    enabled: true
+    url: http://127.0.0.1:9000/events   # scripts/webhook_receiver.py listens here
+    timeout_s: 3.0
+    # HMAC secret: PPE_WEBHOOK_SECRET in .env (never in this file)
+  mqtt:
+    enabled: true
+    host: 127.0.0.1             # Mosquitto from docker/docker-compose.yml
+    port: 1883
+    topic_prefix: ppe           # -> ppe/<camera_id>/events
+    qos: 1
+    retain: false
+    ack_timeout_s: 3.0
+    # user/password: PPE_MQTT_USER / PPE_MQTT_PASSWORD in .env
 
 api:
   host: 127.0.0.1

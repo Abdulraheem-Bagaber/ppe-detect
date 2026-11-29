@@ -33,6 +33,8 @@ dependencies = [
     "python-multipart>=0.0.12",  # required by FastAPI for file uploads
     "uvicorn[standard]>=0.32",
     "python-dotenv>=1.2",
+    "paho-mqtt>=2.1",
+    "httpx>=0.28",
 ]
 
 [project.scripts]
@@ -186,6 +188,7 @@ markers = [
     "slow: takes more than a second (deselect with -m 'not slow')",
     "gpu: requires a CUDA device",
     "model: requires downloaded model weights",
+    "docker: needs the ppe-mosquitto container running (make.ps1 broker)",
 ]
 
 [tool.coverage.run]

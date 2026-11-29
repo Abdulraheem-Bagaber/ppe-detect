@@ -14,6 +14,7 @@ import typer
 if TYPE_CHECKING:
     from ppe.config.schema import AppConfig, CameraConfig
     from ppe.pipeline.sources import LiveSource, VideoFileSource
+    from ppe.storage.events_db import StoredEvent
 
 app = typer.Typer(
     add_completion=False,
@@ -22,6 +23,7 @@ app = typer.Typer(
 
 DEFAULT_CONFIG = "configs/default.yaml"
 PROBE_REPORT_EVERY_S = 5.0
+OUTPUT_DRAIN_S = 30.0
 LOG_FORMAT = "%(asctime)s %(levelname)-7s %(name)s: %(message)s"
 
 
@@ -160,38 +162,72 @@ def watch(
     seconds: float = typer.Option(0.0, help="Stop after this long. 0 = until Ctrl+C or file end."),
     config_path: str = typer.Option(DEFAULT_CONFIG, "--config"),
 ) -> None:
-    """Run detection on one camera (live or file) and record every event.
+    """Run detection on one camera (live or file), record events and send them out.
 
-    Each event is saved to SQLite with a snapshot image, and printed here.
+    The frame loop only hands events over. Snapshots, the database write and
+    delivery to webhook / MQTT all run on background threads, so a slow disk
+    or a dead receiver never costs a frame.
     """
+    from ppe.core.metrics import Metrics
     from ppe.detection.factory import build_detector
+    from ppe.outputs import build_outputs
+    from ppe.outputs.dispatcher import Dispatcher
     from ppe.pipeline.runner import Pipeline
     from ppe.storage import EventRecorder, EventStore
+    from ppe.storage.retention import RetentionWorker
+    from ppe.storage.worker import RecordingWorker
 
     log = logging.getLogger("ppe.watch")
     config, camera, source, stopping = _open_camera(camera_id, config_path, seconds)
+    metrics = Metrics()
     store = EventStore(config.storage.db_path)
-    recorder = EventRecorder(camera.id, store, config)
-    pipeline = Pipeline(config, build_detector(config.model))
-    log.info("watching %s; events -> %s", camera.id, config.storage.db_path)
+    retention = RetentionWorker(
+        store, config.storage.snapshot_dir, config.storage.retention_days
+    ).start()
+    dispatcher = Dispatcher(store, build_outputs(config.outputs), config.outputs, metrics).start()
+    recorder = EventRecorder(camera.id, store, config, outputs=dispatcher.output_names)
 
-    frames = events = 0
+    def stored(event: StoredEvent) -> None:
+        log.info(
+            "EVENT %s track #%d conf %.2f  snapshot: %s",
+            event.type,
+            event.track_id,
+            event.confidence,
+            event.snapshot_path,
+        )
+        dispatcher.submit(event)
+
+    recording = RecordingWorker(recorder, config.storage.queue_size, stored, metrics).start()
+    pipeline = Pipeline(config, build_detector(config.model))
+    log.info(
+        "watching %s; events -> %s; outputs: %s",
+        camera.id,
+        config.storage.db_path,
+        ", ".join(dispatcher.output_names) or "none",
+    )
+
+    frames = 0
     for frame in source:
         result = pipeline.process_frame(frame.image, frame.index, frame.timestamp_s)
-        for stored in recorder.record(frame.image, result):
-            events += 1
-            log.info(
-                "EVENT %s track #%d conf %.2f at %s  snapshot: %s",
-                stored.type,
-                stored.track_id,
-                stored.confidence,
-                stored.timestamp,
-                stored.snapshot_path,
-            )
+        recording.submit(frame.image, result)  # returns immediately
         frames += 1
         if stopping.is_set():
             break
-    log.info("done: %d frames, %d events", frames, events)
+
+    # Let the background work finish before exiting (a file run ends abruptly).
+    recording.stop()
+    if not dispatcher.wait_idle(timeout=OUTPUT_DRAIN_S):
+        log.warning(
+            "outputs still busy after %.0fs; the rest stay pending in the outbox", OUTPUT_DRAIN_S
+        )
+    dispatcher.stop()
+    retention.stop()
+    log.info(
+        "done: %d frames | metrics %s | outbox %s",
+        frames,
+        metrics.snapshot(),
+        store.outbox_counts(),
+    )
 
 
 @app.command()

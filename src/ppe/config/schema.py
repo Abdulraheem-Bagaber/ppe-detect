@@ -298,6 +298,57 @@ class StorageConfig(_Base):
     db_path: str = Field(default="data/events.db", min_length=1)
     snapshot_dir: str = Field(default="data/events", min_length=1)
     jpeg_quality: int = Field(default=85, ge=10, le=100)
+    retention_days: float = Field(
+        default=30.0,
+        gt=0,
+        description="Events and snapshots older than this are deleted (at startup, then daily).",
+    )
+    queue_size: int = Field(
+        default=256,
+        gt=0,
+        description="Events waiting to be stored. When full, the oldest is dropped and counted.",
+    )
+
+
+class WebhookConfig(_Base):
+    """POST each event as JSON. The HMAC secret comes from PPE_WEBHOOK_SECRET."""
+
+    enabled: bool = False
+    url: str = "http://127.0.0.1:9000/events"
+    timeout_s: float = Field(default=3.0, gt=0)
+
+
+class MqttConfig(_Base):
+    """Publish each event to <topic_prefix>/<camera_id>/events.
+
+    Username and password come from PPE_MQTT_USER / PPE_MQTT_PASSWORD.
+    """
+
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = Field(default=1883, gt=0, lt=65536)
+    topic_prefix: str = "ppe"
+    qos: int = Field(default=1, ge=0, le=2)
+    retain: bool = False
+    ack_timeout_s: float = Field(
+        default=3.0, gt=0, description="Wait this long for the broker to confirm a publish."
+    )
+
+
+class OutputsConfig(_Base):
+    """Where events go after they are stored. Each output is independent."""
+
+    queue_size: int = Field(
+        default=1000,
+        gt=0,
+        description="Events waiting for the dispatcher. When full, the oldest is dropped.",
+    )
+    retry_delays_s: list[float] = Field(
+        default_factory=lambda: [1.0, 2.0, 4.0, 8.0],
+        description="Wait before each retry. len + 1 = max attempts; then 'failed'.",
+    )
+    webhook: WebhookConfig = Field(default_factory=WebhookConfig)
+    mqtt: MqttConfig = Field(default_factory=MqttConfig)
 
 
 class ApiConfig(_Base):
@@ -327,6 +378,7 @@ class AppConfig(BaseSettings):
     cameras: list[CameraConfig] = Field(default_factory=list)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
+    outputs: OutputsConfig = Field(default_factory=OutputsConfig)
     seed: int = Field(default=1337, description="Fixed everywhere for reproducibility.")
 
     @model_validator(mode="after")

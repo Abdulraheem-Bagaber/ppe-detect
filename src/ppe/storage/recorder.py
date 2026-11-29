@@ -11,6 +11,8 @@ Event time is ``source_started_at + event.timestamp_s``:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from ppe.config.schema import AppConfig
@@ -29,8 +31,11 @@ class EventRecorder:
         store: EventStore,
         config: AppConfig,
         source_started_at: datetime | None = None,
+        outputs: Sequence[str] = (),
     ) -> None:
         self.camera_id = camera_id
+        # Each stored event gets a pending outbox row for each of these.
+        self.outputs = tuple(outputs)
         self.store = store
         self.config = config
         self.source_started_at = source_started_at or datetime.now(UTC)
@@ -38,8 +43,16 @@ class EventRecorder:
             msg = "source_started_at must be timezone-aware"
             raise ValueError(msg)
 
-    def record(self, frame: Frame, result: FrameResult) -> list[StoredEvent]:
-        """Store every event that fired on this frame. Returns what was stored."""
+    def record(
+        self, frame: Frame, result: FrameResult, detected_at: datetime | None = None
+    ) -> list[StoredEvent]:
+        """Store every event that fired on this frame. Returns what was stored.
+
+        ``detected_at`` is the wall-clock moment the engine fired, stamped on
+        the camera thread before the event was queued. It is what delivery
+        latency is measured from.
+        """
+        detected = to_utc_iso(detected_at or datetime.now(UTC))
         stored = []
         for event in result.events:
             fired_at = self._at(event.timestamp_s)
@@ -47,7 +60,8 @@ class EventRecorder:
                 frame, result, event, self.camera_id, fired_at.date().isoformat(), self.config
             )
             row = self._to_stored(event, fired_at, snapshot.as_posix() if snapshot else None)
-            self.store.add(row)
+            row = replace(row, detected_at=detected)
+            self.store.add(row, outputs=self.outputs)
             stored.append(row)
         return stored
 

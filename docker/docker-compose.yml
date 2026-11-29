@@ -24,3 +24,25 @@ services:
       timeout: 5s
       retries: 3
       start_period: 40s
+
+  # MQTT broker for event output. Start just this one with:
+  #   docker compose -f docker/docker-compose.yml up -d mosquitto
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    container_name: ppe-mosquitto
+    ports:
+      # Bound to localhost only: the broker is not reachable from the network.
+      - "127.0.0.1:1883:1883"
+    env_file: ../.env
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    # Build the password file from .env, then run the broker. `$$` makes
+    # compose pass `$` through so the container's shell reads its own env.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        mosquitto_passwd -b -c /mosquitto/data/passwd "$$PPE_MQTT_USER" "$$PPE_MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /mosquitto/data/passwd &&
+        chmod 0700 /mosquitto/data/passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    restart: unless-stopped
