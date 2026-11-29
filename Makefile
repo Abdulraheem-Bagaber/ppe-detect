@@ -11,7 +11,7 @@ PORT ?= 8001
 UVRUN := $(UV) run --extra $(TORCH)
 
 .PHONY: help install hooks cpu gpu test test-fast lint format typecheck check \
-        prepare-data train eval export benchmark serve viewer cameras camera clean
+        prepare-data train eval export benchmark serve viewer cameras camera watch events clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -79,6 +79,12 @@ cameras:  ## List the cameras in the config
 
 camera:  ## Probe one camera and log reconnects: make camera CAMERA=phone-rtsp
 	$(UVRUN) ppe probe $(CAMERA)
+
+watch:  ## Detect on one camera and record events: make watch CAMERA=phone-rtsp
+	$(UVRUN) ppe watch $(CAMERA)
+
+events:  ## Show the newest stored events
+	$(UVRUN) ppe events
 
 clean:  ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

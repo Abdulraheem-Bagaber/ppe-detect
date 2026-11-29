@@ -292,6 +292,14 @@ class CaptureConfig(_Base):
         return self
 
 
+class StorageConfig(_Base):
+    """Where events and their snapshot images are kept."""
+
+    db_path: str = Field(default="data/events.db", min_length=1)
+    snapshot_dir: str = Field(default="data/events", min_length=1)
+    jpeg_quality: int = Field(default=85, ge=10, le=100)
+
+
 class ApiConfig(_Base):
     host: str = "127.0.0.1"
     port: int = Field(default=8001, gt=0, lt=65536)
@@ -318,6 +326,7 @@ class AppConfig(BaseSettings):
     api: ApiConfig = Field(default_factory=ApiConfig)
     cameras: list[CameraConfig] = Field(default_factory=list)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
+    storage: StorageConfig = Field(default_factory=StorageConfig)
     seed: int = Field(default=1337, description="Fixed everywhere for reproducibility.")
 
     @model_validator(mode="after")

@@ -98,6 +98,11 @@ capture:
   reconnect_initial_delay_s: 1.0
   reconnect_max_delay_s: 10.0   # waits go 1, 2, 4, 8, 10, 10, ...
 
+storage:
+  db_path: data/events.db       # SQLite file; data/ is git-ignored
+  snapshot_dir: data/events     # <camera>/<date>/<event_id>.jpg, faces blurred
+  jpeg_quality: 85
+
 api:
   host: 127.0.0.1
   port: 8001

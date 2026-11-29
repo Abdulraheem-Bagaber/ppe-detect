@@ -105,6 +105,8 @@ $targets = [ordered]@{
     'viewer'       = 'Run the API and open the local debug viewer'
     'cameras'      = 'List the cameras in the config'
     'camera'       = 'Probe one camera and log reconnects: .\make.ps1 camera phone-rtsp'
+    'watch'        = 'Detect on one camera and record events: .\make.ps1 watch phone-rtsp'
+    'events'       = 'Show the newest stored events'
     'clean'        = 'Remove caches and build artefacts'
 }
 
@@ -163,6 +165,11 @@ switch ($Target) {
         if (-not $Rest) { Write-Error 'Usage: .\make.ps1 camera <camera-id>  (see .\make.ps1 cameras)'; exit 1 }
         Invoke-Uv (@('run', '--extra', $script:Torch, 'ppe', 'probe') + $Rest)
     }
+    'watch'        {
+        if (-not $Rest) { Write-Error 'Usage: .\make.ps1 watch <camera-id>  (see .\make.ps1 cameras)'; exit 1 }
+        Invoke-Uv (@('run', '--extra', $script:Torch, 'ppe', 'watch') + $Rest)
+    }
+    'events'       { Invoke-Uv (@('run', '--extra', $script:Torch, 'ppe', 'events') + $Rest) }
     'clean'        {
         foreach ($p in @('.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov',
                          '.coverage', 'coverage.xml')) {
