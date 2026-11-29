@@ -25,7 +25,7 @@ class _Base(BaseModel):
 
 
 class ViolationInterval(_Base):
-    """One person, non-compliant, over a stretch of wall-clock time.
+    """One person, non-compliant, over a stretch of video time (seconds from the clip start).
 
     ``person_label`` is a human's name for the worker ("the one in blue"), not
     a track id. Tying ground truth to track ids would make the evaluation
