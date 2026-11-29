@@ -88,7 +88,7 @@ class TestConfigEndpoint:
         """A policy you cannot read from the running service is not inspectable."""
         body = api.get("/config").json()
         assert body["association"]["required"] == ["helmet", "vest"]
-        assert body["debounce"]["confirm_frames"] == 15
+        assert body["debounce"]["persistence_s"] == 2.0
 
     def test_it_exposes_the_association_bands(self, api: TestClient) -> None:
         rules = api.get("/config").json()["association"]["rules"]
@@ -151,4 +151,12 @@ class TestOpenApi:
     def test_the_schema_documents_the_event_contract(self, api: TestClient) -> None:
         schema = api.get("/openapi.json").json()
         event = schema["components"]["schemas"]["ViolationEventModel"]["properties"]
-        assert set(event) >= {"event_id", "track_id", "missing", "timestamp_s", "person_box"}
+        assert set(event) >= {
+            "event_id",
+            "type",
+            "track_id",
+            "missing",
+            "started_at_s",
+            "timestamp_s",
+            "person_box",
+        }

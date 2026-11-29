@@ -4,7 +4,7 @@
 # Tuning compliance behaviour must never require retraining or a code change.
 #
 # Override any value from the environment with the PPE_ prefix and __ nesting,
-# for example:  PPE_DEBOUNCE__CONFIRM_FRAMES=20
+# for example:  PPE_DEBOUNCE__PERSISTENCE_S=3
 
 seed: 1337
 
@@ -52,10 +52,12 @@ tracking:
   frame_rate: 30
 
 debounce:
-  confirm_frames: 15            # ~0.5 s at 30 fps
-  cooldown_s: 60.0
-  max_gap_frames: 3
-  forget_after_frames: 300
+  # The event engine. All in seconds; see src/ppe/rules/debounce.py.
+  persistence_s: 2.0            # missing this long before it is an event
+  max_gap_s: 2.0                # evidence may go quiet this long (covers the
+                                # phone's ~1.2 s RTSP glitches) before it ends
+  cooldown_s: 60.0              # same person + same item: report again after this
+  forget_after_s: 30.0          # drop a person's state after this long unseen
 
 zones:
   # Empty list plus evaluate_when_no_zones: true means "the whole frame is the
@@ -94,7 +96,7 @@ capture:
   open_timeout_s: 5.0
   read_timeout_s: 5.0           # a read stuck this long = stream dropped
   reconnect_initial_delay_s: 1.0
-  reconnect_max_delay_s: 30.0   # waits go 1, 2, 4, 8, 16, 30, 30, ...
+  reconnect_max_delay_s: 10.0   # waits go 1, 2, 4, 8, 10, 10, ...
 
 api:
   host: 127.0.0.1

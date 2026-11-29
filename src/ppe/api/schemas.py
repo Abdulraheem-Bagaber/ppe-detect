@@ -23,8 +23,12 @@ class ViolationEventModel(BaseModel):
     """A violation event as it appears on the wire."""
 
     event_id: str
+    type: str = Field(description="no_helmet, no_vest or no_ppe")
     track_id: int
     missing: list[str]
+    started_at_s: float | None = Field(
+        default=None, description="When the violation began; timestamp_s is when it was confirmed."
+    )
     frame_index: int
     timestamp_s: float
     person_box: BoxModel

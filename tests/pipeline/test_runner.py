@@ -94,7 +94,7 @@ class StickyTracker:
 
 def config(**overrides: object) -> AppConfig:
     base: dict[str, object] = {
-        "debounce": DebounceConfig(confirm_frames=3, cooldown_s=10.0),
+        "debounce": DebounceConfig(persistence_s=0.05, cooldown_s=10.0),
         "tracking": TrackingConfig(enabled=True),
     }
     base.update(overrides)
@@ -110,7 +110,7 @@ class TestProcessFrame:
         assert result.assessments[0].is_compliant
 
     def test_a_bare_headed_worker_is_a_violation_before_it_is_an_event(self) -> None:
-        """One frame is a violation; it takes confirm_frames to become an event."""
+        """One frame is a violation; it takes persistence_s to become an event."""
         detector = ScriptedDetector([[person(*WORKER), vest(320.0, 220.0)]])
         pipeline = Pipeline(config(), detector, StickyTracker())
         result = pipeline.process_frame(blank_frame(), 0, 0.0)

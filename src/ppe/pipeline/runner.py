@@ -82,7 +82,7 @@ class Pipeline:
         assessments = [self._apply_zone(a) for a in assessments]
 
         events = self.debouncer.update(frame_index, timestamp_s, assessments)
-        self.debouncer.prune(frame_index)
+        self.debouncer.prune(timestamp_s)
 
         return FrameResult(
             frame_index=frame_index,

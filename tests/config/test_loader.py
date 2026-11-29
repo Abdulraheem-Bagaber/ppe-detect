@@ -76,20 +76,20 @@ class TestLoaderBehaviour:
 
     def test_yaml_overrides_schema_defaults(self, tmp_path: Path) -> None:
         override = tmp_path / "override.yaml"
-        override.write_text("debounce:\n  confirm_frames: 42\n", encoding="utf-8")
-        assert load_config(override).debounce.confirm_frames == 42
+        override.write_text("debounce:\n  persistence_s: 4.2\n", encoding="utf-8")
+        assert load_config(override).debounce.persistence_s == 4.2
 
     def test_environment_overrides_yaml(self, tmp_path: Path, monkeypatch) -> None:
         """The only case env overrides matter is when the key is *also* in the file."""
         override = tmp_path / "override.yaml"
-        override.write_text("debounce:\n  confirm_frames: 42\n", encoding="utf-8")
-        monkeypatch.setenv("PPE_DEBOUNCE", '{"confirm_frames": 7}')
-        assert load_config(override).debounce.confirm_frames == 7
+        override.write_text("debounce:\n  persistence_s: 4.2\n", encoding="utf-8")
+        monkeypatch.setenv("PPE_DEBOUNCE", '{"persistence_s": 7}')
+        assert load_config(override).debounce.persistence_s == 7
 
     def test_nested_delimiter_env_form_works(self, monkeypatch) -> None:
         """The form documented in the README and used in the Docker image."""
-        monkeypatch.setenv("PPE_DEBOUNCE__CONFIRM_FRAMES", "20")
-        assert load_config(DEFAULT_CONFIG).debounce.confirm_frames == 20
+        monkeypatch.setenv("PPE_DEBOUNCE__PERSISTENCE_S", "20")
+        assert load_config(DEFAULT_CONFIG).debounce.persistence_s == 20
 
 
 class TestSchemaValidation:
@@ -136,4 +136,4 @@ class TestSchemaValidation:
         """Nothing may retune thresholds at runtime behind the operator's back."""
         config = load_config(DEFAULT_CONFIG)
         with pytest.raises((AttributeError, TypeError, ValueError)):
-            config.debounce.confirm_frames = 1  # type: ignore[misc]
+            config.debounce.persistence_s = 1  # type: ignore[misc]

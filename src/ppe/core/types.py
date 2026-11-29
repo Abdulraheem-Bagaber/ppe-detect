@@ -49,6 +49,29 @@ class PPEClass(StrEnum):
         return frozenset({cls.HELMET, cls.VEST})
 
 
+class ViolationType(StrEnum):
+    """What an event reports. Derived from which items are missing, never predicted.
+
+    Missing both items is one ``no_ppe`` event, not a ``no_helmet`` and a
+    ``no_vest`` event about the same person at the same moment.
+    """
+
+    NO_HELMET = "no_helmet"
+    NO_VEST = "no_vest"
+    NO_PPE = "no_ppe"
+
+    @classmethod
+    def from_missing(cls, missing: frozenset[PPEClass]) -> ViolationType:
+        if missing == PPEClass.ppe_items():
+            return cls.NO_PPE
+        if missing == frozenset({PPEClass.HELMET}):
+            return cls.NO_HELMET
+        if missing == frozenset({PPEClass.VEST}):
+            return cls.NO_VEST
+        msg = f"no violation type for missing={sorted(missing)}"
+        raise ValueError(msg)
+
+
 class SkipReason(StrEnum):
     """Why a person was seen but not judged.
 
@@ -260,3 +283,11 @@ class ViolationEvent:
     mean_person_confidence: float
     zone_id: str | None = None
     event_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    # When the violation began (the first frame it was seen missing), as
+    # opposed to `timestamp_s`, when it was confirmed. The difference is the
+    # detection delay that Phase 5 reports.
+    started_at_s: float | None = None
+
+    @property
+    def type(self) -> ViolationType:
+        return ViolationType.from_missing(self.missing)

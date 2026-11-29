@@ -43,8 +43,10 @@ API_CONNECT_ATTEMPTS = 2
 def _event_to_model(event: ViolationEvent) -> ViolationEventModel:
     return ViolationEventModel(
         event_id=event.event_id,
+        type=event.type.value,
         track_id=event.track_id,
         missing=sorted(c.value for c in event.missing),
+        started_at_s=event.started_at_s,
         frame_index=event.frame_index,
         timestamp_s=event.timestamp_s,
         person_box=BoxModel(

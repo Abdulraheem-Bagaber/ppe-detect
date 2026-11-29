@@ -6,7 +6,7 @@ argument for a separate rule layer is that the business rule is tunable
 without retraining, which only holds if the knobs are actually in config.
 
 Values may be overridden by environment variables using the ``PPE_`` prefix
-and ``__`` as the nesting delimiter, e.g. ``PPE_DEBOUNCE__CONFIRM_FRAMES=20``.
+and ``__`` as the nesting delimiter, e.g. ``PPE_DEBOUNCE__PERSISTENCE_S=3``.
 """
 
 from __future__ import annotations
@@ -153,27 +153,34 @@ class TrackingConfig(_Base):
 
 
 class DebounceConfig(_Base):
-    """Turns per-frame assessments into events a human would agree with."""
+    """Turns per-frame verdicts into events a human would agree with.
 
-    confirm_frames: int = Field(
-        default=15,
-        ge=1,
-        description="Consecutive violating frames for one track before an event fires.",
+    Everything is in seconds, not frames: a phone stream's frame rate varies,
+    so "15 frames" would mean a different amount of time on every run.
+    """
+
+    persistence_s: float = Field(
+        default=2.0,
+        gt=0.0,
+        description="A missing item must stay missing this long before it becomes an event.",
+    )
+    max_gap_s: float = Field(
+        default=2.0,
+        gt=0.0,
+        description=(
+            "How long the evidence for a violation may go quiet (item seen, person not "
+            "judged, or no frames at all) before the violation counts as over."
+        ),
     )
     cooldown_s: float = Field(
         default=60.0,
         ge=0.0,
-        description="Minimum seconds before the same track can re-fire.",
+        description="Once an item is reported for a person, wait this long to report it again.",
     )
-    max_gap_frames: int = Field(
-        default=3,
-        ge=0,
-        description="Frames a track may go unseen without breaking its streak.",
-    )
-    forget_after_frames: int = Field(
-        default=300,
-        ge=1,
-        description="Drop a track's debounce state after this long unseen.",
+    forget_after_s: float = Field(
+        default=30.0,
+        gt=0.0,
+        description="Drop a person's state after this long unseen.",
     )
 
 
@@ -269,7 +276,7 @@ class CaptureConfig(_Base):
     )
     reconnect_initial_delay_s: float = Field(default=1.0, gt=0)
     reconnect_max_delay_s: float = Field(
-        default=30.0,
+        default=10.0,
         gt=0,
         description="Waits double after each failed attempt, up to this ceiling.",
     )
@@ -344,7 +351,7 @@ class AppConfig(BaseSettings):
 
         Pydantic ranks constructor arguments highest by default, and the YAML
         file arrives as constructor arguments. That would make
-        ``PPE_DEBOUNCE__CONFIRM_FRAMES`` silently useless whenever the key is
+        ``PPE_DEBOUNCE__PERSISTENCE_S`` silently useless whenever the key is
         also present in the file -- which is the only case anyone would use it.
         Reordering puts env above YAML above schema defaults, so a container
         can retune a deployment without editing a mounted file.
