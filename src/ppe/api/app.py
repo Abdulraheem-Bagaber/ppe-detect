@@ -18,11 +18,15 @@ from fastapi import FastAPI
 
 from ppe.config import load_config
 from ppe.config.schema import AppConfig
+from ppe.config.secrets import load_env_file
 from ppe.core.errors import PPEError
 
 
 def create_app(config: AppConfig | None = None) -> FastAPI:
     """Build the ASGI app."""
+    if config is None:
+        # Camera credentials live in .env, never in the committed config.
+        load_env_file()
     settings = config if config is not None else load_config()
 
     @asynccontextmanager

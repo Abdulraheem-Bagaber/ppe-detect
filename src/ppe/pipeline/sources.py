@@ -23,6 +23,7 @@ from typing import Protocol
 import numpy as np
 
 from ppe.config.schema import CameraConfig, CaptureConfig
+from ppe.config.secrets import camera_url, mask_url
 from ppe.core.errors import VideoSourceError
 from ppe.core.protocols import SourceFrame
 
@@ -149,6 +150,10 @@ class LiveSource:
             msg = f"camera {camera.id!r} is a {camera.kind}, not a live source"
             raise VideoSourceError(msg)
         self.camera = camera
+        # The URL we open may carry credentials from the environment. It is
+        # used for opening only; everything shown to a human uses `display`.
+        self._url = camera_url(camera)
+        self.display = mask_url(self._url)
         self._config = capture
         # None = retry forever (monitoring). A number = give up (bounded API calls).
         self._max_attempts = max_attempts
@@ -184,7 +189,7 @@ class LiveSource:
             backend = cv2.CAP_DSHOW if sys.platform == "win32" else cv2.CAP_ANY
             capture = cv2.VideoCapture(int(self.camera.source), backend)
         else:
-            if self.camera.source.lower().startswith(("rtsp://", "rtsps://")):
+            if self._url.lower().startswith(("rtsp://", "rtsps://")):
                 # Read by OpenCV's FFmpeg backend at open time. setdefault so a
                 # value the user exported deliberately still wins.
                 os.environ.setdefault(
@@ -197,11 +202,11 @@ class LiveSource:
                 cv2.CAP_PROP_READ_TIMEOUT_MSEC,
                 int(self._config.read_timeout_s * 1000),
             ]
-            capture = cv2.VideoCapture(self.camera.source, cv2.CAP_FFMPEG, timeouts)
+            capture = cv2.VideoCapture(self._url, cv2.CAP_FFMPEG, timeouts)
 
         if not capture.isOpened():
             capture.release()
-            msg = f"could not open {self.camera.source}"
+            msg = f"could not open {self.display}"
             raise VideoSourceError(msg)
         # Keep the buffer shallow so we get the newest frame, not a stale one.
         capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -233,7 +238,7 @@ class LiveSource:
                 continue
 
             if self.status.lost_at is None:
-                log.info("camera %s: connected to %s", self.camera.id, self.camera.source)
+                log.info("camera %s: connected to %s", self.camera.id, self.display)
             else:
                 self.status.reconnects += 1
                 log.info(
@@ -262,7 +267,7 @@ class LiveSource:
             while not self._stop.is_set():
                 if self._capture is None and not self._connect():
                     if self._max_attempts is not None and self.status.frames == 0:
-                        msg = f"camera {self.camera.id}: could not connect to {self.camera.source}"
+                        msg = f"camera {self.camera.id}: could not connect to {self.display}"
                         raise VideoSourceError(msg)
                     return
 

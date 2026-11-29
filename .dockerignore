@@ -1,5 +1,7 @@
 .git/
 .venv/
+# Secrets: never bake them into the image.
+.env
 data/
 models/
 runs/

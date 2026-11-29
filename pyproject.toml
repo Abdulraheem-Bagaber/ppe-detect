@@ -32,6 +32,7 @@ dependencies = [
     "fastapi>=0.115",
     "python-multipart>=0.0.12",  # required by FastAPI for file uploads
     "uvicorn[standard]>=0.32",
+    "python-dotenv>=1.2",
 ]
 
 [project.scripts]

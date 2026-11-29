@@ -28,6 +28,7 @@ from ppe.api.schemas import (
     ViolationEventModel,
 )
 from ppe.config.schema import STREAM_PREFIXES, AppConfig, CameraConfig
+from ppe.config.secrets import mask_url
 from ppe.core.errors import PPEError, VideoSourceError
 from ppe.core.types import Frame, ViolationEvent
 from ppe.pipeline.runner import FrameResult, Pipeline
@@ -119,6 +120,9 @@ def effective_config(request: Request) -> dict[str, object]:
     service is not inspectable.
     """
     dumped: dict[str, object] = request.app.state.config.model_dump(mode="json")
+    # A password typed straight into a camera URL must not be served back.
+    for camera in dumped.get("cameras", []):  # type: ignore[attr-defined]
+        camera["source"] = mask_url(camera["source"])
     return dumped
 
 
@@ -179,7 +183,7 @@ def analyse_stream(request: Request, body: AnalyseRequest) -> AnalyseResponse:
                     break
         events = [e for r in results for e in r.events]
         return AnalyseResponse(
-            source=body.url,
+            source=mask_url(body.url),
             frames_processed=len(results),
             duration_s=results[-1].timestamp_s if results else 0.0,
             events=[_event_to_model(e) for e in events],

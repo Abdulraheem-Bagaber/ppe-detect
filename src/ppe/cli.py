@@ -37,16 +37,23 @@ def check_config(path: str = DEFAULT_CONFIG) -> None:
 
 @app.command()
 def cameras(config_path: str = typer.Option(DEFAULT_CONFIG, "--config")) -> None:
-    """List the cameras in the config and what kind each one is."""
+    """List the cameras in the config and what kind each one is. Passwords show as ***."""
     from ppe.config import load_config
+    from ppe.config.secrets import camera_url, env_names, load_env_file, mask_url
 
+    load_env_file()
     config = load_config(config_path)
     if not config.cameras:
         typer.echo("no cameras configured (add them under `cameras:` in the config)")
         return
     for camera in config.cameras:
         state = "enabled " if camera.enabled else "disabled"
-        typer.echo(f"{camera.id:<16} {state} {camera.kind:<7} {camera.source}")
+        url = mask_url(camera_url(camera))
+        typer.echo(f"{camera.id:<16} {state} {camera.kind:<7} {url}")
+    if any(c.kind == "stream" for c in config.cameras):
+        user_var, password_var = env_names(config.cameras[0].id)
+        typer.echo("")
+        typer.echo(f"credentials: set e.g. {user_var} / {password_var} in .env (see .env.example)")
 
 
 @app.command()
@@ -61,10 +68,13 @@ def probe(
     stop the stream on the phone, start it again, and look for RECONNECTED.
     """
     from ppe.config import load_config
+    from ppe.config.secrets import install_log_masking, load_env_file
     from ppe.pipeline.sources import LiveSource, open_source
 
     logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, datefmt="%H:%M:%S")
+    install_log_masking()
     log = logging.getLogger("ppe.probe")
+    load_env_file()
 
     config = load_config(config_path)
     try:
@@ -86,7 +96,8 @@ def probe(
         timer.daemon = True
         timer.start()
 
-    log.info("probing %s (%s): %s; Ctrl+C to stop", camera.id, camera.kind, camera.source)
+    shown = source.display if isinstance(source, LiveSource) else camera.source
+    log.info("probing %s (%s): %s; Ctrl+C to stop", camera.id, camera.kind, shown)
     started = time.monotonic()
     last_report = started
     frames_since_report = 0
