@@ -35,6 +35,7 @@ dependencies = [
     "python-dotenv>=1.2",
     "paho-mqtt>=2.1",
     "httpx>=0.28",
+    "av>=18.1.1",  # H.264 for the review video; 18.1.0 was yanked
 ]
 
 [project.scripts]
