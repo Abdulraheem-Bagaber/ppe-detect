@@ -91,6 +91,13 @@ cameras:
     source: "0"
     enabled: false
 
+detection:
+  # Live cameras run the detector at most this often. Frames in between are
+  # still shown, with the last boxes; the event engine (all in seconds) only
+  # sees real detections. Override per camera with `max_fps:` on its entry.
+  # Uploads and `ppe watch` analyse every frame regardless.
+  max_fps: 10
+
 capture:
   rtsp_transport: tcp           # tcp survives Wi-Fi loss better than udp
   open_timeout_s: 5.0

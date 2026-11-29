@@ -250,6 +250,9 @@ class CameraConfig(_Base):
     id: str = Field(min_length=1, description="Short name used in events, e.g. 'gate-1'.")
     source: str = Field(min_length=1)
     enabled: bool = True
+    max_fps: float | None = Field(
+        default=None, gt=0, description="Override detection.max_fps for this camera."
+    )
 
     @property
     def kind(self) -> str:
@@ -259,6 +262,19 @@ class CameraConfig(_Base):
         if self.source.strip().isdigit():
             return "webcam"
         return "file"
+
+
+class DetectionConfig(_Base):
+    """How often live cameras run the detector."""
+
+    max_fps: float = Field(
+        default=10.0,
+        gt=0,
+        description=(
+            "Run detection at most this often per camera. Frames in between reuse the "
+            "last result for display; the event engine only sees real detections."
+        ),
+    )
 
 
 class CaptureConfig(_Base):
@@ -397,6 +413,7 @@ class AppConfig(BaseSettings):
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
     cameras: list[CameraConfig] = Field(default_factory=list)
+    detection: DetectionConfig = Field(default_factory=DetectionConfig)
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     outputs: OutputsConfig = Field(default_factory=OutputsConfig)
@@ -410,6 +427,10 @@ class AppConfig(BaseSettings):
             msg = f"camera ids must be unique, duplicated: {duplicates}"
             raise ValueError(msg)
         return self
+
+    def detection_fps(self, camera: CameraConfig) -> float:
+        """The detection rate for one camera: its own override, else the global one."""
+        return camera.max_fps if camera.max_fps is not None else self.detection.max_fps
 
     def camera(self, camera_id: str) -> CameraConfig:
         """Look a camera up by id. Raises KeyError with the valid ids listed."""

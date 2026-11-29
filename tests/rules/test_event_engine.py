@@ -15,6 +15,8 @@ States:
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from ppe.config.schema import DebounceConfig
@@ -30,6 +32,22 @@ from ppe.rules.debounce import ViolationDebouncer
 
 FPS = 30.0
 FRAME_S = 1 / FPS
+
+
+@pytest.fixture(autouse=True, params=[30.0, 5.0], ids=["30fps", "5fps"])
+def detection_fps(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> float:
+    """Every timeline runs twice: at stream rate, and at 5 fps detection (detection.max_fps)."""
+    this_module = sys.modules[__name__]
+    monkeypatch.setattr(this_module, "FPS", request.param)
+    monkeypatch.setattr(this_module, "FRAME_S", 1 / request.param)
+    return float(request.param)
+
+
+def tick() -> float:
+    """Timing resolution: one frame. At 5 fps the engine cannot be more exact than 0.2 s."""
+    return 1 / FPS + 1e-9
+
+
 MISSING = {
     "ok": frozenset(),
     "helmet": frozenset({PPEClass.HELMET}),
@@ -87,7 +105,7 @@ class TestPersistence:
     def test_missing_for_the_persistence_fires_once(self) -> None:
         events = Replay().run((3, "helmet"))
         assert types(events) == [ViolationType.NO_HELMET]
-        assert events[0].timestamp_s == pytest.approx(2.0)
+        assert events[0].timestamp_s == pytest.approx(2.0, abs=tick())
         assert events[0].started_at_s == 0.0
 
     def test_a_long_violation_is_still_one_event(self) -> None:
@@ -95,7 +113,7 @@ class TestPersistence:
 
     def test_persistence_is_configurable(self) -> None:
         events = Replay(persistence_s=0.5).run((1, "vest"))
-        assert events[0].timestamp_s == pytest.approx(0.5)
+        assert events[0].timestamp_s == pytest.approx(0.5, abs=tick())
 
 
 class TestOneEventPerViolation:
@@ -106,7 +124,7 @@ class TestOneEventPerViolation:
         """The helmet is ready at 2.0 s but the vest only at 2.5 s: wait for it."""
         events = Replay().run((0.5, "helmet"), (5, "both"))
         assert types(events) == [ViolationType.NO_PPE]
-        assert events[0].timestamp_s == pytest.approx(2.5)
+        assert events[0].timestamp_s == pytest.approx(2.5, abs=tick())
         assert events[0].started_at_s == 0.0
 
     def test_after_no_ppe_putting_the_vest_on_adds_no_helmet_event(self) -> None:
@@ -116,7 +134,7 @@ class TestOneEventPerViolation:
     def test_a_second_item_going_missing_later_is_its_own_event(self) -> None:
         events = Replay().run((5, "helmet"), (5, "both"))
         assert types(events) == [ViolationType.NO_HELMET, ViolationType.NO_VEST]
-        assert events[1].timestamp_s == pytest.approx(7.0)
+        assert events[1].timestamp_s == pytest.approx(7.0, abs=tick())
 
 
 class TestSeparateTimers:
@@ -146,12 +164,12 @@ class TestGaps:
         assert types(events) == [ViolationType.NO_HELMET]
         assert events[0].started_at_s == 0.0
         # It fires on the first frame after the glitch: 2.2 s since it started.
-        assert events[0].timestamp_s == pytest.approx(2.2)
+        assert events[0].timestamp_s == pytest.approx(2.2, abs=tick())
 
     def test_an_outage_longer_than_the_gap_starts_a_new_violation(self) -> None:
         events = Replay().run((1.5, "helmet"), (5, "gap"), (3, "helmet"))
         assert len(events) == 1
-        assert events[0].started_at_s == pytest.approx(6.5)
+        assert events[0].started_at_s == pytest.approx(6.5, abs=tick())
 
     def test_unjudged_frames_are_bridged_like_a_gap(self) -> None:
         events = Replay().run((1, "helmet"), (1, "unjudged"), (1.5, "helmet"))
@@ -164,7 +182,7 @@ class TestGaps:
     def test_wearing_it_for_longer_than_the_gap_does_end_the_violation(self) -> None:
         events = Replay(cooldown_s=0).run((3, "helmet"), (3, "ok"), (3, "helmet"))
         assert len(events) == 2
-        assert events[1].started_at_s == pytest.approx(6.0)
+        assert events[1].started_at_s == pytest.approx(6.0, abs=tick())
 
     def test_too_short_a_gap_restarts_the_clock_at_every_glitch(self) -> None:
         """The cost of too small a max_gap_s: a real violation is never reported."""
@@ -181,7 +199,7 @@ class TestCooldown:
     def test_a_repeat_that_outlasts_the_cooldown_is_reported_when_it_ends(self) -> None:
         events = Replay(cooldown_s=20).run((3, "helmet"), (5, "ok"), (20, "helmet"))
         assert len(events) == 2
-        assert events[1].timestamp_s == pytest.approx(22.0)  # 2.0 + 20 s cooldown
+        assert events[1].timestamp_s == pytest.approx(22.0, abs=tick())  # 2.0 + 20 s cooldown
 
     def test_after_the_cooldown_a_new_violation_fires_normally(self) -> None:
         events = Replay().run((3, "helmet"), (60, "ok"), (3, "helmet"))
@@ -199,9 +217,9 @@ class TestEventContents:
 
     def test_event_records_frames_and_start(self) -> None:
         event = Replay().run((1, "ok"), (3, "vest"))[0]
-        assert event.first_frame_index == 30
-        assert event.started_at_s == pytest.approx(1.0)
-        assert event.frame_index == 90
+        assert event.first_frame_index == round(1 * FPS)
+        assert event.started_at_s == pytest.approx(1.0, abs=tick())
+        assert event.frame_index == round(3 * FPS)
 
     def test_same_input_same_events(self) -> None:
         timeline = [(1, "helmet"), (1.2, "gap"), (2, "both"), (3, "ok"), (4, "vest")]

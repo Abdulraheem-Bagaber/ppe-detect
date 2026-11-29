@@ -19,6 +19,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from ppe.config.schema import AppConfig, CameraConfig
@@ -103,6 +104,8 @@ class CameraWorker:
         self._grabber: NewestFrame | None = None
         self._file_skipped = 0
         self._times: deque[float] = deque(maxlen=FPS_WINDOW)
+        self._detect_times: deque[float] = deque(maxlen=FPS_WINDOW)
+        self.detect_fps_target = config.detection_fps(camera)
         self.frames = 0
         self.events = 0
         self.last_frame_at: datetime | None = None
@@ -166,17 +169,47 @@ class CameraWorker:
                 return
             yield frame
 
+    def _pipeline(self) -> Pipeline:
+        """This camera's own tracker and event engine, timed for its detection rate.
+
+        ByteTrack counts in frames ("forget a lost person after N frames") and
+        scales that by frame_rate. Detection runs at detect_fps, not the
+        stream's fps, so the tracker must be told the detection rate.
+        """
+        tracking = self.config.tracking.model_copy(
+            update={"frame_rate": max(1, round(self.detect_fps_target))}
+        )
+        return Pipeline(self.config.model_copy(update={"tracking": tracking}), self.detector)
+
     def _run(self) -> None:
         try:
             self._source = self.source_factory(self.camera, self.config)
-            pipeline = Pipeline(self.config, self.detector)
+            pipeline = self._pipeline()
             recorder = self.services.recorder(self.camera.id)
-            log.info("camera %s: started", self.camera.id)
+            interval = 1.0 / self.detect_fps_target
+            next_due = float("-inf")
+            shown: FrameResult | None = None
+            log.info(
+                "camera %s: started, detecting at up to %.1f fps",
+                self.camera.id,
+                self.detect_fps_target,
+            )
             for frame in self._frames(self._source):
                 if self._stop.is_set():
                     break
-                result = pipeline.process_frame(frame.image, frame.index, frame.timestamp_s)
-                self.services.submit(recorder, frame.image, result)
+                if frame.timestamp_s >= next_due:
+                    result = pipeline.process_frame(frame.image, frame.index, frame.timestamp_s)
+                    self.services.submit(recorder, frame.image, result)
+                    self._detect_times.append(time.monotonic())
+                    self.events += len(result.events)
+                    # Keep to the schedule, but never try to "catch up" a backlog.
+                    next_due = max(next_due + interval, frame.timestamp_s)
+                    shown = replace(result, events=[])
+                elif shown is not None:
+                    # Between detections: same boxes on the new frame, no events.
+                    result = replace(shown, frame_index=frame.index, timestamp_s=frame.timestamp_s)
+                else:
+                    continue
                 self._count(frame.image, result)
         except Exception as exc:  # a broken camera must not take the app down
             self.error = f"{type(exc).__name__}: {mask_url(str(exc))}"
@@ -189,7 +222,6 @@ class CameraWorker:
     def _count(self, image: Frame, result: FrameResult) -> None:
         self._times.append(time.monotonic())
         self.frames += 1
-        self.events += len(result.events)
         self.last_frame_at = datetime.now(UTC)
         self.latest = (image, result)
 
@@ -197,14 +229,13 @@ class CameraWorker:
 
     @property
     def fps(self) -> float:
-        """Frames actually processed per second, over the last FPS_WINDOW frames."""
-        times = list(self._times)
-        if len(times) < 2 or time.monotonic() - times[-1] > STALE_AFTER_S:
-            return 0.0
-        # Windows' monotonic clock ticks every ~15 ms, so two quick frames can
-        # share a timestamp: a zero span means "too soon to tell", not a crash.
-        span = times[-1] - times[0]
-        return (len(times) - 1) / span if span > 0 else 0.0
+        """Frames handled (shown) per second, over the last FPS_WINDOW frames."""
+        return _rate(self._times)
+
+    @property
+    def detect_fps(self) -> float:
+        """Detector runs per second for this camera."""
+        return _rate(self._detect_times)
 
     @property
     def state(self) -> str:
@@ -225,6 +256,8 @@ class CameraWorker:
             "enabled": self.camera.enabled,
             "status": self.state,
             "fps": round(self.fps, 1),
+            "detect_fps": round(self.detect_fps, 1),
+            "detect_fps_target": self.detect_fps_target,
             "source_fps": round(live.fps, 1) if live and live.status.frames > 1 else None,
             "last_frame_at": self.last_frame_at.isoformat() if self.last_frame_at else None,
             "frames": self.frames,
@@ -233,3 +266,14 @@ class CameraWorker:
             "reconnects": live.status.reconnects if live else 0,
             "error": self.error,
         }
+
+
+def _rate(stamps: deque[float]) -> float:
+    """Events per second over a window of monotonic timestamps; 0 when stale."""
+    times = list(stamps)
+    if len(times) < 2 or time.monotonic() - times[-1] > STALE_AFTER_S:
+        return 0.0
+    # Windows' monotonic clock ticks every ~15 ms, so two quick frames can
+    # share a timestamp: a zero span means "too soon to tell", not a crash.
+    span = times[-1] - times[0]
+    return (len(times) - 1) / span if span > 0 else 0.0

@@ -359,6 +359,42 @@ def test_a_file_camera_never_runs_faster_than_its_frame_rate(tmp_path: Path) -> 
     assert len(rest) <= 21
 
 
+def test_detection_runs_at_max_fps_and_frames_between_reuse_the_result(
+    camera: SwitchableCamera,
+) -> None:
+    """60 fps camera, detection capped at 5 fps: all frames shown, ~1 in 12 detected, one event."""
+    calls = []
+
+    class Counting(BareHeaded):
+        def predict(self, frame: Frame) -> list[Detection]:
+            calls.append(time.monotonic())
+            return super().predict(frame)
+
+    cam = CAM.model_copy(update={"max_fps": 5.0})
+    app = create_app(
+        config_with(cam), detector=Counting(), outputs=[], source_factory=camera.factory
+    )
+    with TestClient(app) as c:
+        assert wait_for(lambda: status(c, "cam-1")["events_since_start"] >= 1, 5)
+        time.sleep(2.0)
+        cam_status = status(c, "cam-1")
+    assert cam_status["detect_fps_target"] == 5.0
+    assert 3.5 <= cam_status["detect_fps"] <= 6.0
+    assert cam_status["fps"] > 3 * cam_status["detect_fps"]  # frames still shown in between
+    worker_latest = app.state.monitor.workers["cam-1"].latest
+    assert worker_latest is not None and worker_latest[1].assessments  # boxes carried over
+    # One person, cooldown 600 s: exactly one event however many frames reused the result.
+    assert cam_status["events_since_start"] == 1
+
+
+def test_per_camera_max_fps_overrides_the_global_one() -> None:
+    config = AppConfig(
+        cameras=[CameraConfig(id="a", source="0", max_fps=2), CameraConfig(id="b", source="1")]
+    )
+    assert config.detection_fps(config.camera("a")) == 2
+    assert config.detection_fps(config.camera("b")) == 10
+
+
 class TestSharedDetector:
     def test_one_detector_is_shared_by_every_camera(self, client: TestClient) -> None:
         workers = client.app.state.monitor.workers.values()  # type: ignore[attr-defined]
