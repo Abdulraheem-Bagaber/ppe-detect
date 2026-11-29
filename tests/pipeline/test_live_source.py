@@ -18,7 +18,7 @@ from ppe.core.errors import VideoSourceError
 from ppe.pipeline.sources import LiveSource, open_source
 
 FRAME = np.zeros((48, 64, 3), dtype=np.uint8)
-STREAM = CameraConfig(id="phone-rtsp", source="rtsp://192.168.0.203:8554/live")
+STREAM = CameraConfig(id="phone-rtsp", source="rtsp://192.0.2.10:8554/live")
 CAPTURE = CaptureConfig(reconnect_initial_delay_s=1.0, reconnect_max_delay_s=8.0)
 READ_TIME_S = 0.1
 

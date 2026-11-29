@@ -266,7 +266,8 @@ class CameraWorker:
             "frames_skipped": self._grabber.skipped if self._grabber else self._file_skipped,
             "events_since_start": self.events,
             "reconnects": live.status.reconnects if live else 0,
-            "error": self.error,
+            "error": self.error
+            or (live.status.last_error if live and not live.status.connected else None),
         }
 
 

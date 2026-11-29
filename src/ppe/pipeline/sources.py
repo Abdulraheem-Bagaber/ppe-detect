@@ -22,6 +22,7 @@ from typing import Protocol
 
 import numpy as np
 
+from ppe.config.loader import unresolved
 from ppe.config.schema import CameraConfig, CaptureConfig
 from ppe.config.secrets import camera_url, mask_url
 from ppe.core.errors import VideoSourceError
@@ -109,6 +110,7 @@ class SourceStatus:
     frames: int = 0
     reconnects: int = 0
     lost_at: float | None = None  # clock time of the last drop; None while connected
+    last_error: str | None = None  # why the latest connection attempt failed
     started_at: float | None = None  # clock time of the first frame
     last_frame_at: float | None = None
     frame_size: tuple[int, int] = (0, 0)  # (width, height) of the latest frame
@@ -183,6 +185,11 @@ class LiveSource:
     def _open_with_opencv(self) -> Capture:
         import cv2
 
+        missing = unresolved(self.camera.source)
+        if missing:
+            msg = f"{', '.join(missing)} not set (add it to .env)"
+            raise VideoSourceError(msg)
+
         if self.camera.kind == "webcam":
             # DirectShow opens in about a second on Windows; the default
             # backend (Media Foundation) can take ten.
@@ -221,6 +228,7 @@ class LiveSource:
             try:
                 self._capture = self._opener()
             except VideoSourceError as exc:
+                self.status.last_error = str(exc)
                 if self._max_attempts is not None and attempt >= self._max_attempts:
                     log.error(
                         "camera %s: giving up after %d attempts: %s", self.camera.id, attempt, exc
@@ -267,7 +275,10 @@ class LiveSource:
             while not self._stop.is_set():
                 if self._capture is None and not self._connect():
                     if self._max_attempts is not None and self.status.frames == 0:
-                        msg = f"camera {self.camera.id}: could not connect to {self.display}"
+                        msg = (
+                            f"camera {self.camera.id}: could not connect to {self.display}: "
+                            f"{self.status.last_error}"
+                        )
                         raise VideoSourceError(msg)
                     return
 

@@ -80,12 +80,13 @@ cameras:
   #   rtsp://...  or  http://...   network stream (phone, IP camera)
   #   "0", "1", ...                local webcam by index (keep the quotes)
   #   anything else                a video file path
-  # Phone IP changed? Edit the two `source` lines below, nothing else.
+  # ${PPE_PHONE_HOST} comes from .env (never committed). Phone IP changed?
+  # Change PPE_PHONE_HOST in .env; this file stays as it is.
   - id: phone-rtsp
-    source: rtsp://192.168.0.203:8554/live
+    source: rtsp://${PPE_PHONE_HOST}:8554/live
     enabled: true
   - id: phone-mjpeg
-    source: http://192.168.0.203:8081/video
+    source: http://${PPE_PHONE_HOST}:8081/video
     enabled: true
   - id: laptop-1
     source: "0"

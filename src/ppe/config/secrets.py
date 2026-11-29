@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
+from ppe.config.loader import unresolved
 from ppe.config.schema import CameraConfig
 
 ENV_PREFIX = "PPE_CAMERA_"
@@ -46,8 +47,8 @@ def camera_url(camera: CameraConfig, environ: Mapping[str, str] | None = None) -
     so an explicit URL is never silently changed.
     """
     environ = os.environ if environ is None else environ
-    if camera.kind != "stream":
-        return camera.source
+    if camera.kind != "stream" or unresolved(camera.source):
+        return camera.source  # a ${NAME} still in it: reported when the camera opens
 
     parts = urlsplit(camera.source)
     if parts.username is not None:

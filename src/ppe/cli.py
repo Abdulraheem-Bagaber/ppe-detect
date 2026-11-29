@@ -156,11 +156,26 @@ def probe(
         )
 
 
+def _separate_storage(config: AppConfig, db: Path) -> AppConfig:
+    """Point storage at another database, refusing the real one by mistake."""
+    from ppe.config.schema import StorageConfig
+
+    if db.resolve() == Path(config.storage.db_path).resolve():
+        raise typer.BadParameter(f"--db is the main event database ({db}); pick another path")
+    storage = StorageConfig(db_path=str(db), snapshot_dir=str(db.parent / "events"))
+    return config.model_copy(update={"storage": storage})
+
+
 @app.command()
 def watch(
     camera_id: str,
     seconds: float = typer.Option(0.0, help="Stop after this long. 0 = until Ctrl+C or file end."),
     config_path: str = typer.Option(DEFAULT_CONFIG, "--config"),
+    db: str | None = typer.Option(
+        None,
+        help="Store events in this database instead (snapshots go next to it). "
+        "Use for measurements and experiments, e.g. data/measure/events.db.",
+    ),
 ) -> None:
     """Run detection on one camera (live or file), record events and send them out.
 
@@ -174,6 +189,8 @@ def watch(
 
     log = logging.getLogger("ppe.watch")
     config, camera, source, stopping = _open_camera(camera_id, config_path, seconds)
+    if db is not None:
+        config = _separate_storage(config, Path(db))
 
     def stored(event: StoredEvent) -> None:
         log.info(

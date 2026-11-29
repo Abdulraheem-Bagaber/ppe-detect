@@ -33,7 +33,7 @@ from ppe.pipeline.sources import LiveSource
 
 PASSWORD = "s3cr3t-P@ss"
 ENCODED_PASSWORD = "s3cr3t-P%40ss"
-RTSP = CameraConfig(id="phone-rtsp", source="rtsp://192.168.0.203:8554/live")
+RTSP = CameraConfig(id="phone-rtsp", source="rtsp://192.0.2.10:8554/live")
 CREDS = {"PPE_CAMERA_PHONE_RTSP_USER": "admin", "PPE_CAMERA_PHONE_RTSP_PASSWORD": PASSWORD}
 
 
@@ -56,18 +56,20 @@ class TestEnvNames:
 class TestCameraUrl:
     def test_credentials_are_injected(self) -> None:
         url = camera_url(
-            RTSP, {"PPE_CAMERA_PHONE_RTSP_USER": "admin", "PPE_CAMERA_PHONE_RTSP_PASSWORD": "1234"}
+            RTSP,
+            {
+                "PPE_CAMERA_PHONE_RTSP_USER": "admin",
+                "PPE_CAMERA_PHONE_RTSP_PASSWORD": "test-password",
+            },
         )
-        assert url == "rtsp://admin:1234@192.168.0.203:8554/live"
+        assert url == "rtsp://admin:test-password@192.0.2.10:8554/live"
 
     def test_special_characters_are_percent_encoded(self) -> None:
-        assert camera_url(RTSP, CREDS) == (
-            f"rtsp://admin:{ENCODED_PASSWORD}@192.168.0.203:8554/live"
-        )
+        assert camera_url(RTSP, CREDS) == (f"rtsp://admin:{ENCODED_PASSWORD}@192.0.2.10:8554/live")
 
     def test_user_without_password(self) -> None:
         url = camera_url(RTSP, {"PPE_CAMERA_PHONE_RTSP_USER": "viewer"})
-        assert url == "rtsp://viewer@192.168.0.203:8554/live"
+        assert url == "rtsp://viewer@192.0.2.10:8554/live"
 
     def test_no_credentials_leaves_the_url_alone(self) -> None:
         assert camera_url(RTSP, {}) == RTSP.source
@@ -91,8 +93,8 @@ class TestMaskUrl:
         ("raw", "shown"),
         [
             (
-                "rtsp://admin:1234@192.168.0.203:8554/live",
-                "rtsp://admin:***@192.168.0.203:8554/live",
+                "rtsp://admin:test-password@192.0.2.10:8554/live",
+                "rtsp://admin:***@192.0.2.10:8554/live",
             ),
             (f"http://admin:{ENCODED_PASSWORD}@h:8081/video", "http://admin:***@h:8081/video"),
             ("rtsp://admin:p@ss@host/live", "rtsp://admin:***@host/live"),
@@ -108,7 +110,7 @@ class TestMaskUrl:
     @pytest.mark.parametrize(
         "text",
         [
-            "rtsp://192.168.0.203:8554/live",
+            "rtsp://192.0.2.10:8554/live",
             "http://host:8081/video",
             "rtsp://admin@host/live",
             "camera phone-rtsp: 12.0 fps, 1280x720",
@@ -196,9 +198,10 @@ class TestPasswordNeverReachesTheLogs:
     def test_cameras_command_output(self, monkeypatch: pytest.MonkeyPatch) -> None:
         for name, value in CREDS.items():
             monkeypatch.setenv(name, value)
+        monkeypatch.setenv("PPE_PHONE_HOST", "192.0.2.10")  # wins over the developer's .env
         result = CliRunner().invoke(cli_app, ["cameras"])
         assert result.exit_code == 0, result.output
-        assert "rtsp://admin:***@192.168.0.203:8554/live" in result.output
+        assert "rtsp://admin:***@192.0.2.10:8554/live" in result.output
         assert_no_password(result.output)
 
     @pytest.mark.slow

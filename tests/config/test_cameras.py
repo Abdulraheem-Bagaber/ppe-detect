@@ -17,10 +17,10 @@ class TestCameraKind:
     @pytest.mark.parametrize(
         ("source", "kind"),
         [
-            ("rtsp://192.168.0.203:8554/live", "stream"),
+            ("rtsp://192.0.2.10:8554/live", "stream"),
             ("RTSP://host/path", "stream"),
             ("rtsps://host/path", "stream"),
-            ("http://192.168.0.203:8081/video", "stream"),
+            ("http://192.0.2.10:8081/video", "stream"),
             ("https://cam.example/video", "stream"),
             ("0", "webcam"),
             ("1", "webcam"),

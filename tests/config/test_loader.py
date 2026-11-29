@@ -137,3 +137,38 @@ class TestSchemaValidation:
         config = load_config(DEFAULT_CONFIG)
         with pytest.raises((AttributeError, TypeError, ValueError)):
             config.debounce.persistence_s = 1  # type: ignore[misc]
+
+
+class TestEnvPlaceholders:
+    """Site-specific values (the phone's address) live in .env, not the committed YAML."""
+
+    def test_placeholders_are_filled_from_the_environment(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("PPE_PHONE_HOST", "192.0.2.10")
+        path = tmp_path / "c.yaml"
+        path.write_text("cameras:\n  - id: cam\n    source: rtsp://${PPE_PHONE_HOST}:8554/live\n")
+        assert load_config(path).cameras[0].source == "rtsp://192.0.2.10:8554/live"
+
+    def test_an_unset_placeholder_is_left_as_written(self, tmp_path: Path) -> None:
+        path = tmp_path / "c.yaml"
+        path.write_text("cameras:\n  - id: cam\n    source: rtsp://${PPE_PHONE_HOST}:8554/live\n")
+        assert load_config(path).cameras[0].source == "rtsp://${PPE_PHONE_HOST}:8554/live"
+
+    def test_the_committed_config_holds_no_ip_address(self) -> None:
+        import re
+
+        text = DEFAULT_CONFIG.read_text(encoding="utf-8")
+        assert not re.search(
+            r"\b\d{1,3}(\.\d{1,3}){3}\b(?<!127\.0\.0\.1)", text.replace("127.0.0.1", "")
+        ), "a literal IP address in configs/default.yaml; use ${PPE_PHONE_HOST} and .env"
+
+    def test_a_camera_with_an_unset_placeholder_says_what_is_missing(self) -> None:
+        from ppe.config.schema import CameraConfig, CaptureConfig
+        from ppe.core.errors import VideoSourceError
+        from ppe.pipeline.sources import LiveSource
+
+        camera = CameraConfig(id="phone", source="rtsp://${PPE_PHONE_HOST}:8554/live")
+        source = LiveSource(camera, CaptureConfig(), max_attempts=1)
+        with pytest.raises(VideoSourceError, match="PPE_PHONE_HOST not set"):
+            list(source)

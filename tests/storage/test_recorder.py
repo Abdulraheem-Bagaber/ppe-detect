@@ -192,3 +192,32 @@ class TestCli:
     def test_watch_rejects_an_unknown_camera(self, tmp_path: Path) -> None:
         result = CliRunner().invoke(cli_app, ["watch", "no-such-camera"])
         assert result.exit_code != 0
+
+    def test_watch_with_db_keeps_measurements_out_of_the_main_database(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from tests.pipeline.test_runner import WORKER, ScriptedDetector, person, vest
+
+        clip = tmp_path / "measure.mp4"
+        writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (640, 480))
+        for _ in range(40):
+            writer.write(np.zeros((480, 640, 3), dtype=np.uint8))
+        writer.release()
+        main_db = tmp_path / "main" / "events.db"
+        config_file = tmp_path / "cfg.yaml"
+        config_file.write_text(f"storage:\n  db_path: {main_db.as_posix()}\n")
+        detector = ScriptedDetector([[person(*WORKER), vest(320.0, 220.0)]])
+        monkeypatch.setattr("ppe.detection.factory.build_detector", lambda _cfg: detector)
+        monkeypatch.setattr("signal.signal", lambda *_: None)
+
+        measure_db = tmp_path / "measure" / "events.db"
+        args = ["watch", str(clip), "--config", str(config_file), "--db", str(measure_db)]
+        assert CliRunner().invoke(cli_app, args).exit_code == 0
+        assert EventStore(measure_db).count() == 1
+        assert any((tmp_path / "measure" / "events").rglob("*.jpg"))
+        assert not main_db.exists()
+
+        refused = CliRunner().invoke(
+            cli_app, ["watch", str(clip), "--config", str(config_file), "--db", str(main_db)]
+        )
+        assert refused.exit_code != 0 and "main event database" in refused.output
