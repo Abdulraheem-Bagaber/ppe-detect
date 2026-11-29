@@ -31,6 +31,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from ppe.core.types import ViolationType
+from ppe.storage.events_db import GateDecision
 
 router = APIRouter()
 
@@ -219,6 +220,7 @@ def event_stream(
     camera: str | None = None,
     type: Annotated[ViolationType | None, Query()] = None,
     limit: Annotated[int, Query(ge=0, description="Stop after N events; 0 = forever.")] = 0,
+    gates: Annotated[bool, Query(description="Also send gate decisions (event: gate).")] = True,
 ) -> StreamingResponse:
     """New events as Server-Sent Events, as they are stored.
 
@@ -248,6 +250,18 @@ def event_stream(
                     continue
                 quiet_since = time.monotonic()
                 if camera is not None and event.camera_id != camera:
+                    continue
+                if isinstance(event, GateDecision):
+                    # Gate decisions share the stream as `event: gate`; a
+                    # violation-type filter does not apply to them.
+                    if not gates:
+                        continue
+                    url = f"/gates/decisions/{event.decision_id}/snapshot"
+                    data = json.dumps(
+                        event.to_json() | {"snapshot_url": url if event.snapshot_path else None}
+                    )
+                    yield f"id: {event.decision_id}{NL}event: gate{NL}data: {data}{SSE_END}"
+                    sent += 1
                     continue
                 if type is not None and event.type != type.value:
                     continue

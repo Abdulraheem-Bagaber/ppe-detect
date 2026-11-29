@@ -343,6 +343,24 @@ way out. Privacy then costs nothing in accuracy.
 detector that records the pixels it was handed, because a future refactor that
 tidied this up would halve recall and no other test would notice.
 
+## Access gate (mock) and emergency egress
+
+`gate-1` models a badge-swipe door that only opens for someone wearing a
+helmet and a vest. A swipe starts a check on the gate camera; the door opens
+only if exactly one person is in the gate zone and person, helmet and vest
+are each detected at >= 0.6 confidence (stricter than the 0.25 alert
+threshold) continuously for one second. It never opens merely because no
+violation was seen. Everything else -- timeout, camera offline, nobody or
+several people, no acknowledgement from the door -- is a DENY with a stated
+reason, and the door stays locked. OPEN commands are HMAC-signed, single-use
+and expire after 2 s; the controller relocks after 3 s.
+
+> **Emergency egress must never depend on this system.** It is a mock entry
+> control for demonstration. Exit doors, fire doors and escape routes must
+> open independently of any camera, model, network or software state, as
+> required by fire and life-safety codes. A wrong DENY here costs someone a
+> second swipe; nothing about this system may ever stop a person leaving.
+
 ## Configuration
 
 Every threshold lives in `configs/default.yaml` — association bands,

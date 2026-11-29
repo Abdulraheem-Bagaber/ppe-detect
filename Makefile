@@ -11,7 +11,8 @@ PORT ?= 8001
 UVRUN := $(UV) run --extra $(TORCH)
 
 .PHONY: help install hooks cpu gpu test test-fast lint format typecheck check \
-        prepare-data train eval export benchmark serve viewer cameras camera watch events \n        broker broker-stop mqtt-listen webhook-receiver clean
+        prepare-data train eval export benchmark serve viewer cameras camera watch events \
+        broker broker-stop mqtt-listen webhook-receiver gate clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -97,6 +98,9 @@ mqtt-listen:  ## Print events as they arrive over MQTT
 
 webhook-receiver:  ## Run a local webhook receiver on :9000 that checks signatures
 	$(UVRUN) python scripts/webhook_receiver.py
+
+gate:  ## Run the mock door controller on :8002 (gate-1)
+	$(UVRUN) uvicorn ppe.gate.controller:create_gate_app --factory --host 127.0.0.1 --port 8002
 
 clean:  ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

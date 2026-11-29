@@ -69,6 +69,15 @@
   dialog img { max-width: 95vw; max-height: 85vh; display: block; border-radius: 6px; }
   dialog p { color: #fff; margin: 6px 0 0; text-align: center; }
   .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .gate { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0;
+          border-bottom: 1px solid var(--line); }
+  .door { font-size: 12px; font-weight: 700; padding: 2px 10px; border-radius: 4px; color: #fff; }
+  .door.locked { background: var(--off); } .door.open { background: var(--ok); }
+  .door.unreachable { background: var(--bad); }
+  .decisions { list-style: none; margin: 8px 0 0; padding: 0; max-height: 360px; overflow: auto; }
+  .decisions li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 6px 4px;
+                  border-bottom: 1px solid var(--line); }
+  .verdict { font-weight: 700; } .verdict.OPEN { color: var(--ok); } .verdict.DENY { color: var(--bad); }
 </style>
 </head>
 <body>
@@ -117,6 +126,14 @@
         <table><thead><tr><th>Camera</th><th class="n">Events</th></tr></thead><tbody id="by-camera"></tbody></table>
         <table><thead><tr><th>Type</th><th class="n">Events</th></tr></thead><tbody id="by-type"></tbody></table>
       </div>
+    </section>
+
+    <section>
+      <h2>Gates</h2>
+      <div id="gates"><p class="empty">No gates configured.</p></div>
+      <ul class="decisions" id="decisions"></ul>
+      <p class="note">Swipe = mock badge. OPEN needs exactly one person with helmet and vest
+        detected confidently for 1 s; anything else is DENY. Not for emergency exits.</p>
     </section>
 
     <section>
@@ -217,23 +234,87 @@ function renderCameras(cams) {
   if (![...select.options].some((o) => o.value === "upload")) select.append(el("option", { value: "upload" }, "upload"));
 }
 
-async function control(cameraId, action) {
+// POST with the API key: asked once, kept for this tab only (sessionStorage).
+async function withKey(url, what, options = {}) {
   let key = sessionStorage.getItem("ppeApiKey");
   if (!key) {
-    key = prompt(`API key to ${action} ${cameraId} (PPE_API_KEY in .env):`);
-    if (!key) return;
+    key = prompt(`API key to ${what} (PPE_API_KEY in .env):`);
+    if (!key) return null;
   }
-  const response = await fetch(`/cameras/${encodeURIComponent(cameraId)}/${action}`,
-    { method: "POST", headers: { "X-API-Key": key } });
+  const headers = { "X-API-Key": key, ...(options.headers || {}) };
+  const response = await fetch(url, { method: "POST", ...options, headers });
   if (response.status === 401) {
     sessionStorage.removeItem("ppeApiKey");
     alert("Wrong API key.");
-    return;
+    return null;
   }
-  if (!response.ok) { alert(`Could not ${action} ${cameraId}: HTTP ${response.status}`); return; }
-  sessionStorage.setItem("ppeApiKey", key);  // this tab only; gone when it closes
-  refreshCameras();
+  if (!response.ok) { alert(`Could not ${what}: HTTP ${response.status}`); return null; }
+  sessionStorage.setItem("ppeApiKey", key);
+  return response;
 }
+
+async function control(cameraId, action) {
+  if (await withKey(`/cameras/${encodeURIComponent(cameraId)}/${action}`, `${action} ${cameraId}`)) {
+    refreshCameras();
+  }
+}
+
+// --- gates -------------------------------------------------------------------
+const gateRows = new Map();
+
+function renderGates(gates) {
+  if (!gates.length) return;
+  if (!gateRows.size) $("gates").replaceChildren();
+  for (const gate of gates) {
+    let row = gateRows.get(gate.id);
+    if (!row) {
+      const div = el("div", { class: "gate", "data-testid": "gate" });
+      const door = el("span", { class: "door", "data-testid": "door" });
+      const info = el("span", { class: "muted" });
+      const button = el("button", { type: "button", "data-testid": "swipe" }, "Swipe badge");
+      button.addEventListener("click", () => swipe(gate.id, button));
+      div.append(el("strong", {}, gate.id), door, info, button);
+      $("gates").append(div);
+      row = { door, info, button };
+      gateRows.set(gate.id, row);
+    }
+    const state = gate.controller.state;
+    row.door.textContent = state === "open" ? "OPEN" : state === "locked" ? "LOCKED" : "controller unreachable";
+    row.door.className = `door ${state}`;
+    row.info.textContent = `camera ${gate.camera_id}: ${gate.camera_status}${gate.checking ? " · checking…" : ""}`;
+  }
+}
+
+async function swipe(gateId, button) {
+  button.disabled = true;
+  button.textContent = "Checking…";
+  try {
+    const response = await withKey(`/gates/${encodeURIComponent(gateId)}/swipe`, `swipe at ${gateId}`,
+      { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ badge_id: "dashboard" }) });
+    if (response) addDecision(await response.json());
+    refreshGates();
+  } finally {
+    button.disabled = false;
+    button.textContent = "Swipe badge";
+  }
+}
+
+const decisionIds = new Set();
+function addDecision(d, live = true) {
+  if (decisionIds.has(d.decision_id)) return;
+  decisionIds.add(d.decision_id);
+  const li = el("li", { class: live ? "new" : "", "data-testid": "decision" });
+  const body = el("div");
+  const top = el("div");
+  top.append(el("span", { class: `verdict ${d.decision}` }, d.decision), document.createTextNode("  "),
+             el("span", { class: "muted" }, `${localTime(d.decided_at)} · ${d.gate_id} · ${(d.duration_ms / 1000).toFixed(1)} s`));
+  body.append(top, el("div", {}, d.reason));
+  li.append(thumb({ ...d, type: d.decision, timestamp: d.decided_at, camera_id: d.camera_id, track_id: "-" }), body);
+  $("decisions").prepend(li);
+  while ($("decisions").children.length > 30) $("decisions").lastChild.remove();
+}
+
+async function refreshGates() { try { renderGates(await getJson("/gates")); } catch (e) { console.warn(e); } }
 
 // --- health, counts --------------------------------------------------------
 function renderHealth(metrics) {
@@ -332,6 +413,7 @@ function connectFeed() {
   const source = new EventSource("/events/stream");
   source.addEventListener("open", () => { $("feed-state").textContent = "· live"; });
   source.addEventListener("error", () => { $("feed-state").textContent = "· reconnecting…"; });
+  source.addEventListener("gate", (message) => { addDecision(JSON.parse(message.data)); refreshGates(); });
   source.addEventListener("violation", (message) => {
     const event = JSON.parse(message.data);
     addToFeed(event);
@@ -365,8 +447,12 @@ $("f-clear").addEventListener("click", () => {
 (async function start() {
   try { offsetHours = (await getJson("/config")).dashboard.utc_offset_hours; } catch (e) { console.warn(e); }
   tick(); setInterval(tick, 1000);
-  await Promise.all([refreshCameras(), refreshStats(), refreshHealth(), loadHistory()]);
+  await Promise.all([refreshCameras(), refreshStats(), refreshHealth(), loadHistory(), refreshGates()]);
+  try {
+    for (const d of (await getJson("/gates/decisions?limit=10")).reverse()) addDecision(d, false);
+  } catch (e) { console.warn(e); }
   setInterval(refreshCameras, 2000);
+  setInterval(refreshGates, 1000);  // the door relocks after 3 s; poll often enough to see it
   setInterval(() => { refreshStats(); refreshHealth(); }, 5000);
   // Start the feed with what already happened, then go live. Without this an
   // event fired just before the page connected would never appear.

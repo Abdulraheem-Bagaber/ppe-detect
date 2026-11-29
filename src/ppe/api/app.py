@@ -21,6 +21,7 @@ import os
 import threading
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -43,11 +44,14 @@ def create_app(
     detector: Detector | None = None,
     outputs: Sequence[Output] | None = None,
     source_factory: SourceFactory = default_source,
+    gate_client: Any = None,
+    gate_secret: str | None = None,
 ) -> FastAPI:
     """Build the ASGI app.
 
-    ``detector``, ``outputs`` and ``source_factory`` exist for tests: a stub
-    detector instead of loading weights, fake outputs, fake cameras.
+    ``detector``, ``outputs``, ``source_factory``, ``gate_client`` and
+    ``gate_secret`` exist for tests: a stub detector instead of loading
+    weights, fake outputs, fake cameras, an in-process gate controller.
     """
     if config is None:
         # Camera credentials and the API key live in .env, never in the config.
@@ -91,10 +95,24 @@ def create_app(
             app.state.monitor.start_enabled()
         elif settings.cameras:
             log.error("no detector, so no cameras started: %s", app.state.detector_error)
+        app.state.gates = None
+        if app.state.monitor is not None and settings.gates:
+            from ppe.gate.service import GateService
+
+            app.state.gates = GateService(
+                settings,
+                services.store,
+                app.state.monitor,
+                publish=services.broadcaster.publish,
+                client=gate_client,
+                secret=gate_secret,
+            )
         try:
             yield
         finally:
             app.state.closing.set()
+            if app.state.gates is not None:
+                app.state.gates.close()
             if app.state.monitor is not None:
                 app.state.monitor.stop_all(settings.api.shutdown_timeout_s)
             services.shutdown(settings.api.shutdown_timeout_s)
@@ -108,11 +126,13 @@ def create_app(
         lifespan=lifespan,
     )
 
+    from ppe.api.gate_routes import router as gate_router
     from ppe.api.monitor_routes import router as monitor_router
     from ppe.api.routes import router
 
     app.include_router(router)
     app.include_router(monitor_router)
+    app.include_router(gate_router)
     return app
 
 

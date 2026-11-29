@@ -57,6 +57,24 @@ CREATE TABLE IF NOT EXISTS outbox (
     PRIMARY KEY (event_id, output)
 );
 CREATE INDEX IF NOT EXISTS outbox_by_status ON outbox (status);
+
+-- Every badge swipe and what the gate decided, with why.
+CREATE TABLE IF NOT EXISTS gate_decisions (
+    decision_id    TEXT PRIMARY KEY,
+    gate_id        TEXT NOT NULL,
+    camera_id      TEXT NOT NULL,
+    badge_id       TEXT,
+    decision       TEXT NOT NULL CHECK (decision IN ('OPEN', 'DENY')),
+    reason         TEXT NOT NULL,
+    swiped_at      TEXT NOT NULL,          -- ISO 8601 UTC
+    decided_at     TEXT NOT NULL,
+    duration_ms    INTEGER NOT NULL,       -- swipe -> decision
+    snapshot_path  TEXT,                   -- blurred, boxed frame at the decision
+    person_conf    REAL,
+    helmet_conf    REAL,
+    vest_conf      REAL
+);
+CREATE INDEX IF NOT EXISTS gate_decisions_by_time ON gate_decisions (gate_id, decided_at);
 """
 
 PENDING, SENT, FAILED = "pending", "sent", "failed"
@@ -104,6 +122,28 @@ def to_utc_iso(moment: datetime | str) -> str:
         msg = "timestamps must be timezone-aware"
         raise ValueError(msg)
     return moment.astimezone(UTC).isoformat(timespec="milliseconds")
+
+
+@dataclass(frozen=True, slots=True)
+class GateDecision:
+    """One swipe's outcome. ``to_json`` is what the dashboard and the API show."""
+
+    decision_id: str
+    gate_id: str
+    camera_id: str
+    badge_id: str | None
+    decision: str  # OPEN | DENY
+    reason: str
+    swiped_at: str
+    decided_at: str
+    duration_ms: int
+    snapshot_path: str | None = None
+    person_conf: float | None = None
+    helmet_conf: float | None = None
+    vest_conf: float | None = None
+
+    def to_json(self) -> dict[str, object]:
+        return asdict(self)
 
 
 def _iso(moment: datetime | str | None) -> str | None:
@@ -238,6 +278,35 @@ class EventStore:
         with self._connect() as db:
             row = db.execute("SELECT * FROM events WHERE event_id = ?", (event_id,)).fetchone()
         return None if row is None else _from_row(row)
+
+    # --- gate decisions ------------------------------------------------------
+
+    def add_decision(self, decision: GateDecision) -> None:
+        row = asdict(decision)
+        # Column names come from the dataclass, never from input.
+        columns, marks = ", ".join(row), ", ".join("?" * len(row))
+        with self._connect() as db:
+            db.execute(
+                f"INSERT INTO gate_decisions ({columns}) VALUES ({marks})", list(row.values())
+            )
+
+    def decisions(self, limit: int = 20, gate_id: str | None = None) -> list[GateDecision]:
+        sql = "SELECT * FROM gate_decisions"
+        args: list[object] = []
+        if gate_id is not None:
+            sql += " WHERE gate_id = ?"
+            args.append(gate_id)
+        sql += " ORDER BY decided_at DESC, rowid DESC LIMIT ?"
+        args.append(max(0, limit))
+        with self._connect() as db:
+            return [GateDecision(**dict(r)) for r in db.execute(sql, args)]
+
+    def get_decision(self, decision_id: str) -> GateDecision | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM gate_decisions WHERE decision_id = ?", (decision_id,)
+            ).fetchone()
+        return None if row is None else GateDecision(**dict(row))
 
     def latest(
         self,
