@@ -27,13 +27,16 @@ from ppe.api.schemas import (
     ReviewResponse,
     ViolationEventModel,
 )
-from ppe.config.schema import AppConfig
+from ppe.config.schema import STREAM_PREFIXES, AppConfig, CameraConfig
 from ppe.core.errors import PPEError, VideoSourceError
 from ppe.core.types import Frame, ViolationEvent
 from ppe.pipeline.runner import FrameResult, Pipeline
-from ppe.pipeline.sources import RtspSource, VideoFileSource
+from ppe.pipeline.sources import LiveSource, VideoFileSource
 
 router = APIRouter()
+
+# A request cannot wait out a long reconnect backoff, so it gives up early.
+API_CONNECT_ATTEMPTS = 2
 
 
 def _event_to_model(event: ViolationEvent) -> ViolationEventModel:
@@ -152,29 +155,31 @@ async def analyse_upload(
 
 @router.post("/analyse/stream", response_model=AnalyseResponse)
 def analyse_stream(request: Request, body: AnalyseRequest) -> AnalyseResponse:
-    """Analyse a bounded window of an RTSP stream.
+    """Analyse a bounded window of an RTSP or HTTP/MJPEG stream.
 
     Bounded on purpose: an unbounded request would hold a worker forever. For
-    continuous monitoring, run the pipeline as a process rather than behind an
-    HTTP request.
+    continuous monitoring, configure the camera under ``cameras:`` instead.
     """
     detector = _require_detector(request)
     config = request.app.state.config
 
-    if not body.rtsp_url.startswith("rtsp://"):
-        raise HTTPException(status_code=400, detail="rtsp_url must start with rtsp://")
+    if not body.url.lower().startswith(STREAM_PREFIXES):
+        raise HTTPException(
+            status_code=400, detail="url must start with rtsp://, rtsps://, http:// or https://"
+        )
 
     try:
         pipeline = Pipeline(config, detector)  # type: ignore[arg-type]
         results = []
-        with RtspSource(body.rtsp_url) as source:
+        camera = CameraConfig(id="adhoc", source=body.url)
+        with LiveSource(camera, config.capture, max_attempts=API_CONNECT_ATTEMPTS) as source:
             for result in pipeline.run(source):
                 results.append(result)
                 if len(results) >= body.max_frames:
                     break
         events = [e for r in results for e in r.events]
         return AnalyseResponse(
-            source=body.rtsp_url,
+            source=body.url,
             frames_processed=len(results),
             duration_s=results[-1].timestamp_s if results else 0.0,
             events=[_event_to_model(e) for e in events],

@@ -73,6 +73,29 @@ privacy:
   head_band_bottom: 0.25
   strict: true
 
+cameras:
+  # One line per camera. The kind is worked out from `source`:
+  #   rtsp://...  or  http://...   network stream (phone, IP camera)
+  #   "0", "1", ...                local webcam by index (keep the quotes)
+  #   anything else                a video file path
+  # Phone IP changed? Edit the two `source` lines below, nothing else.
+  - id: phone-rtsp
+    source: rtsp://192.168.0.203:8554/live
+    enabled: true
+  - id: phone-mjpeg
+    source: http://192.168.0.203:8081/video
+    enabled: true
+  - id: laptop-1
+    source: "0"
+    enabled: false
+
+capture:
+  rtsp_transport: tcp           # tcp survives Wi-Fi loss better than udp
+  open_timeout_s: 5.0
+  read_timeout_s: 5.0           # a read stuck this long = stream dropped
+  reconnect_initial_delay_s: 1.0
+  reconnect_max_delay_s: 30.0   # waits go 1, 2, 4, 8, 16, 30, 30, ...
+
 api:
   host: 127.0.0.1
   port: 8001

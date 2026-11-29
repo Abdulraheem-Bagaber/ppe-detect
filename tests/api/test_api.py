@@ -123,9 +123,15 @@ class TestAnalyseUpload:
 
 
 class TestAnalyseStream:
-    def test_a_non_rtsp_url_is_rejected(self, api: TestClient) -> None:
-        response = api.post("/analyse/stream", json={"rtsp_url": "http://example.invalid/x"})
+    def test_a_non_stream_url_is_rejected(self, api: TestClient) -> None:
+        response = api.post("/analyse/stream", json={"url": "ftp://example.invalid/x"})
         assert response.status_code == 400
+
+    def test_the_old_rtsp_url_field_name_still_works(self) -> None:
+        from ppe.api.schemas import AnalyseRequest
+
+        assert AnalyseRequest.model_validate({"rtsp_url": "rtsp://h/p"}).url == "rtsp://h/p"
+        assert AnalyseRequest.model_validate({"url": "http://h/v"}).url == "http://h/v"
 
     @pytest.mark.slow
     def test_an_unreachable_stream_is_a_bad_gateway(self, api: TestClient) -> None:

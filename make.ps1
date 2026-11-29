@@ -103,6 +103,8 @@ $targets = [ordered]@{
     'benchmark'    = 'Phase 7: latency and throughput across backends'
     'serve'        = 'Run the API locally'
     'viewer'       = 'Run the API and open the local debug viewer'
+    'cameras'      = 'List the cameras in the config'
+    'camera'       = 'Probe one camera and log reconnects: .\make.ps1 camera phone-rtsp'
     'clean'        = 'Remove caches and build artefacts'
 }
 
@@ -155,6 +157,11 @@ switch ($Target) {
         Write-Host "debug viewer: http://127.0.0.1:$($script:Port)" -ForegroundColor Cyan
         Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.api.app:create_app',
             '--factory', '--port', $script:Port)
+    }
+    'cameras'      { Invoke-Uv @('run', '--extra', $script:Torch, 'ppe', 'cameras') }
+    'camera'       {
+        if (-not $Rest) { Write-Error 'Usage: .\make.ps1 camera <camera-id>  (see .\make.ps1 cameras)'; exit 1 }
+        Invoke-Uv (@('run', '--extra', $script:Torch, 'ppe', 'probe') + $Rest)
     }
     'clean'        {
         foreach ($p in @('.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov',

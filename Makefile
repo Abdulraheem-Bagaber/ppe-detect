@@ -11,7 +11,7 @@ PORT ?= 8001
 UVRUN := $(UV) run --extra $(TORCH)
 
 .PHONY: help install hooks cpu gpu test test-fast lint format typecheck check \
-        prepare-data train eval export benchmark serve viewer clean
+        prepare-data train eval export benchmark serve viewer cameras camera clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
@@ -73,6 +73,12 @@ serve:  ## Run the API locally, reloading on code changes
 
 viewer:  ## Run the local debug viewer at http://127.0.0.1:8001
 	$(UVRUN) uvicorn ppe.api.app:create_app --factory --port $(PORT)
+
+cameras:  ## List the cameras in the config
+	$(UVRUN) ppe cameras
+
+camera:  ## Probe one camera and log reconnects: make camera CAMERA=phone-rtsp
+	$(UVRUN) ppe probe $(CAMERA)
 
 clean:  ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

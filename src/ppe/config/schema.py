@@ -229,6 +229,62 @@ class PrivacyConfig(_Base):
     )
 
 
+STREAM_PREFIXES = ("rtsp://", "rtsps://", "http://", "https://")
+
+
+class CameraConfig(_Base):
+    """One camera. ``source`` decides what kind it is, so there is one field to edit.
+
+    - ``rtsp://...`` or ``http(s)://...``  -> network stream (phone, IP camera)
+    - ``0``, ``1``, ...                    -> local webcam by index
+    - anything else                        -> a video file path
+    """
+
+    id: str = Field(min_length=1, description="Short name used in events, e.g. 'gate-1'.")
+    source: str = Field(min_length=1)
+    enabled: bool = True
+
+    @property
+    def kind(self) -> str:
+        """'stream', 'webcam' or 'file'."""
+        if self.source.lower().startswith(STREAM_PREFIXES):
+            return "stream"
+        if self.source.strip().isdigit():
+            return "webcam"
+        return "file"
+
+
+class CaptureConfig(_Base):
+    """How live sources are opened, and how hard we try to get them back."""
+
+    rtsp_transport: str = Field(
+        default="tcp",
+        description="'tcp' or 'udp'. TCP survives Wi-Fi packet loss; UDP smears frames.",
+    )
+    open_timeout_s: float = Field(default=5.0, gt=0)
+    read_timeout_s: float = Field(
+        default=5.0,
+        gt=0,
+        description="A read that blocks longer than this counts as the stream dropping.",
+    )
+    reconnect_initial_delay_s: float = Field(default=1.0, gt=0)
+    reconnect_max_delay_s: float = Field(
+        default=30.0,
+        gt=0,
+        description="Waits double after each failed attempt, up to this ceiling.",
+    )
+
+    @model_validator(mode="after")
+    def _delays_ordered(self) -> CaptureConfig:
+        if self.reconnect_max_delay_s < self.reconnect_initial_delay_s:
+            msg = "reconnect_max_delay_s must be >= reconnect_initial_delay_s"
+            raise ValueError(msg)
+        if self.rtsp_transport not in {"tcp", "udp"}:
+            msg = f"rtsp_transport must be 'tcp' or 'udp', got {self.rtsp_transport!r}"
+            raise ValueError(msg)
+        return self
+
+
 class ApiConfig(_Base):
     host: str = "127.0.0.1"
     port: int = Field(default=8001, gt=0, lt=65536)
@@ -253,7 +309,27 @@ class AppConfig(BaseSettings):
     zones: ZonesConfig = Field(default_factory=ZonesConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
     api: ApiConfig = Field(default_factory=ApiConfig)
+    cameras: list[CameraConfig] = Field(default_factory=list)
+    capture: CaptureConfig = Field(default_factory=CaptureConfig)
     seed: int = Field(default=1337, description="Fixed everywhere for reproducibility.")
+
+    @model_validator(mode="after")
+    def _camera_ids_unique(self) -> AppConfig:
+        ids = [camera.id for camera in self.cameras]
+        duplicates = sorted({i for i in ids if ids.count(i) > 1})
+        if duplicates:
+            msg = f"camera ids must be unique, duplicated: {duplicates}"
+            raise ValueError(msg)
+        return self
+
+    def camera(self, camera_id: str) -> CameraConfig:
+        """Look a camera up by id. Raises KeyError with the valid ids listed."""
+        for camera in self.cameras:
+            if camera.id == camera_id:
+                return camera
+        known = ", ".join(c.id for c in self.cameras) or "none configured"
+        msg = f"no camera {camera_id!r} (known: {known})"
+        raise KeyError(msg)
 
     @classmethod
     def settings_customise_sources(

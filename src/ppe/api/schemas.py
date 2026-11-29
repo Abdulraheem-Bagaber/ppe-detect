@@ -7,7 +7,7 @@ change for different reasons.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 
 class BoxModel(BaseModel):
@@ -36,7 +36,8 @@ class ViolationEventModel(BaseModel):
 class AnalyseRequest(BaseModel):
     """Ask the service to watch a bounded window of a stream."""
 
-    rtsp_url: str
+    # `rtsp_url` is the original name; still accepted so old clients keep working.
+    url: str = Field(validation_alias=AliasChoices("url", "rtsp_url"))
     max_frames: int = Field(default=900, gt=0, le=100_000)
 
 
