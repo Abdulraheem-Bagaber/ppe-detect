@@ -335,6 +335,21 @@ class MqttConfig(_Base):
     )
 
 
+class MilestoneConfig(_Base):
+    """Milestone XProtect generic event: one line of text over TCP per event."""
+
+    enabled: bool = False
+    host: str = "127.0.0.1"
+    port: int = Field(default=1234, gt=0, lt=65536)  # XProtect's default generic-event port
+    timeout_s: float = Field(default=3.0, gt=0)
+    template: str = Field(
+        default="PPE {type} camera={camera_id} track={track_id} event={event_id}",
+        description="Python format string over the event JSON fields.",
+    )
+    terminator: str = "\r\n"
+    encoding: str = "utf-8"
+
+
 class OutputsConfig(_Base):
     """Where events go after they are stored. Each output is independent."""
 
@@ -349,6 +364,7 @@ class OutputsConfig(_Base):
     )
     webhook: WebhookConfig = Field(default_factory=WebhookConfig)
     mqtt: MqttConfig = Field(default_factory=MqttConfig)
+    milestone: MilestoneConfig = Field(default_factory=MilestoneConfig)
 
 
 class ApiConfig(_Base):

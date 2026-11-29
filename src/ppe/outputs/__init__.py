@@ -1,4 +1,4 @@
-"""Event outputs: webhook, MQTT (and the Milestone stub), plus the dispatcher."""
+"""Event outputs: webhook, MQTT and the Milestone XProtect stub, plus the dispatcher."""
 
 from __future__ import annotations
 
@@ -39,5 +39,10 @@ def build_outputs(config: OutputsConfig, environ: Mapping[str, str] | None = Non
         if not user:
             log.warning("mqtt: %s not set; connecting without a username", USER_ENV)
         outputs.append(MqttOutput(config.mqtt, user, password))
+
+    if config.milestone.enabled:
+        from ppe.outputs.milestone import MilestoneOutput
+
+        outputs.append(MilestoneOutput(config.milestone))
 
     return outputs

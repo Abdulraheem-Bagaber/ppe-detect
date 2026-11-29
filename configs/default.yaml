@@ -125,6 +125,15 @@ outputs:
     retain: false
     ack_timeout_s: 3.0
     # user/password: PPE_MQTT_USER / PPE_MQTT_PASSWORD in .env
+  milestone:
+    # XProtect "generic event": one text line over TCP. Off until there is an
+    # XProtect Event Server to receive it. Shape the template to match the
+    # expression set up in the XProtect Management Client.
+    enabled: false
+    host: 127.0.0.1
+    port: 1234                  # XProtect's default generic-event port
+    timeout_s: 3.0
+    template: "PPE {type} camera={camera_id} track={track_id} event={event_id}"
 
 api:
   host: 127.0.0.1
