@@ -26,6 +26,7 @@ from ppe.config.schema import AppConfig, CameraConfig
 from ppe.config.secrets import mask_url
 from ppe.core.protocols import Detector, SourceFrame
 from ppe.core.types import Frame
+from ppe.monitor.preview import Preview
 from ppe.monitor.services import EventServices
 from ppe.pipeline.runner import FrameResult, Pipeline
 from ppe.pipeline.sources import LiveSource, VideoFileSource, open_source
@@ -110,8 +111,9 @@ class CameraWorker:
         self.events = 0
         self.last_frame_at: datetime | None = None
         self.error: str | None = None
-        # The newest annotated-ready frame, for the dashboard's live view.
+        # The newest (frame, result), for the dashboard's live view.
         self.latest: tuple[Frame, FrameResult] | None = None
+        self.preview = Preview(config)
 
     # --- control ---------------------------------------------------------
 

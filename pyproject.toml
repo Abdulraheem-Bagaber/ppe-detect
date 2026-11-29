@@ -50,6 +50,7 @@ dev = [
     "pre-commit>=4.0",
     "types-pyyaml>=6.0",
     "httpx>=0.28",
+    "playwright>=1.48",
 ]
 
 [build-system]
@@ -190,6 +191,7 @@ markers = [
     "gpu: requires a CUDA device",
     "model: requires downloaded model weights",
     "docker: needs the ppe-mosquitto container running (make.ps1 broker)",
+    "browser: drives headless Chromium via Playwright (playwright install chromium)",
 ]
 
 [tool.coverage.run]

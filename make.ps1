@@ -156,13 +156,15 @@ switch ($Target) {
     'benchmark'    { Invoke-Uv (@('run', '--extra', $script:Torch, 'python', 'scripts/benchmark.py') + $Rest) }
     'serve'        {
         Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.api.app:create_app',
-            '--factory', '--reload', '--host', '127.0.0.1', '--port', $script:Port)
+            '--factory', '--reload', '--host', '127.0.0.1', '--port', $script:Port,
+            '--timeout-graceful-shutdown', '5')
     }
     'viewer'       {
         # No env vars needed: configs/default.yaml points at the trained model.
         Write-Host "debug viewer: http://127.0.0.1:$($script:Port)" -ForegroundColor Cyan
         Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.api.app:create_app',
-            '--factory', '--host', '127.0.0.1', '--port', $script:Port)
+            '--factory', '--host', '127.0.0.1', '--port', $script:Port,
+            '--timeout-graceful-shutdown', '5')
     }
     'cameras'      { Invoke-Uv @('run', '--extra', $script:Torch, 'ppe', 'cameras') }
     'camera'       {

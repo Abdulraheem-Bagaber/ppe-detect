@@ -200,6 +200,7 @@ ALLOWED = {
     "api/render.py": {"from_ndarray"},  # write_video: frames come from annotate()
     "api/routes.py": {"imwrite", "imencode"},  # contact sheet + live stream, via annotate()
     "storage/snapshots.py": {"imwrite"},  # event snapshots, via annotate()
+    "monitor/preview.py": {"imencode"},  # dashboard previews, via annotate()
 }
 
 

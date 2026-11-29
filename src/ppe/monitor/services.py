@@ -18,6 +18,7 @@ from datetime import datetime
 from ppe.config.schema import AppConfig
 from ppe.core.metrics import Metrics
 from ppe.core.types import Frame
+from ppe.monitor.broadcast import EventBroadcaster
 from ppe.outputs import Output, build_outputs
 from ppe.outputs.dispatcher import Dispatcher
 from ppe.pipeline.runner import FrameResult
@@ -44,6 +45,7 @@ class EventServices:
         chosen = build_outputs(config.outputs) if outputs is None else list(outputs)
         self.dispatcher = Dispatcher(self.store, chosen, config.outputs, self.metrics)
         self._on_stored = on_stored
+        self.broadcaster = EventBroadcaster()  # live feed for the dashboard
         self.recording = RecordingWorker(
             config.storage.queue_size, on_stored=self._stored, metrics=self.metrics
         )
@@ -51,6 +53,7 @@ class EventServices:
     def _stored(self, event: StoredEvent) -> None:
         if self._on_stored is not None:
             self._on_stored(event)
+        self.broadcaster.publish(event)
         self.dispatcher.submit(event)
 
     def start(self) -> EventServices:

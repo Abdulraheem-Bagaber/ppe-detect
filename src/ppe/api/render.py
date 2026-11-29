@@ -33,6 +33,10 @@ COMPLIANT = (0, 200, 0)
 VIOLATION = (0, 0, 255)
 UNJUDGED = (150, 150, 150)
 FONT = cv2.FONT_HERSHEY_SIMPLEX
+# The top-left info panel (time, "faces blurred"). Labels are kept below it,
+# and it is drawn last, so neither can hide the other.
+HEADER_H = 40
+HEADER_W = 190
 
 
 def assessment_colour(assessment: PersonAssessment) -> tuple[int, int, int]:
@@ -61,7 +65,7 @@ def annotate(frame: Frame, result: FrameResult, config: AppConfig) -> Frame:
         cv2.putText(
             canvas,
             f"{detection.label.value} {detection.confidence:.2f}",
-            (int(box.x1), max(10, int(box.y1) - 3)),
+            (int(box.x1), max(10, int(box.y1) - 3, HEADER_H + 12)),
             FONT,
             0.35,
             colour,
@@ -91,7 +95,7 @@ def _draw_person(canvas: Frame, assessment: PersonAssessment) -> None:
         label = f"#{assessment.track_id} {label}"
 
     (width, height), _ = cv2.getTextSize(label, FONT, 0.45, 1)
-    top = max(height + 4, int(box.y1))
+    top = max(height + 4, int(box.y1), HEADER_H + height + 4)
     cv2.rectangle(
         canvas, (int(box.x1), top - height - 4), (int(box.x1) + width + 6, top), colour, -1
     )
@@ -102,6 +106,7 @@ def _draw_person(canvas: Frame, assessment: PersonAssessment) -> None:
 
 def _draw_banner(canvas: Frame, result: FrameResult, config: AppConfig) -> None:
     """Timestamp, and a loud strip whenever an event fires on this frame."""
+    cv2.rectangle(canvas, (0, 0), (HEADER_W, HEADER_H), (25, 25, 25), -1)
     cv2.putText(
         canvas,
         f"t={result.timestamp_s:6.2f}s  f={result.frame_index}",

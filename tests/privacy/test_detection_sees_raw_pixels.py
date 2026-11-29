@@ -25,6 +25,7 @@ from ppe.core.types import BBox, Detection, Frame, PersonAssessment, PPEClass
 from ppe.pipeline.runner import FrameResult, Pipeline
 
 PERSON_BOX = BBox(60.0, 40.0, 140.0, 280.0)
+LABEL_CLEARANCE_PX = 24  # a person label is ~20 px tall
 
 
 def textured_frame() -> Frame:
@@ -105,7 +106,10 @@ class TestPipelineOrdering:
 
         rendered = annotate(frame, result, config)
         head = PERSON_BOX.band(0.0, config.privacy.head_band_bottom)
-        y1, y2 = int(head.y1) + 2, int(head.y2) - 2
+        # Skip the top of the head band: a person this close to the top of the
+        # frame gets their label drawn there (below the info panel), and the
+        # label's solid colour is drawing, not unblurred image.
+        y1, y2 = int(head.y1) + LABEL_CLEARANCE_PX, int(head.y2) - 2
         x1, x2 = int(head.x1) + 2, int(head.x2) - 2
         assert rendered[y1:y2, x1:x2].std() < frame[y1:y2, x1:x2].std() / 2
 

@@ -69,10 +69,10 @@ benchmark:  ## Phase 7: latency and throughput across backends
 	$(UVRUN) python scripts/benchmark.py
 
 serve:  ## Run the API locally, reloading on code changes
-	$(UVRUN) uvicorn ppe.api.app:create_app --factory --reload --host 127.0.0.1 --port $(PORT)
+	$(UVRUN) uvicorn ppe.api.app:create_app --factory --reload --host 127.0.0.1 --port $(PORT) --timeout-graceful-shutdown 5
 
 viewer:  ## Run the local debug viewer at http://127.0.0.1:8001
-	$(UVRUN) uvicorn ppe.api.app:create_app --factory --host 127.0.0.1 --port $(PORT)
+	$(UVRUN) uvicorn ppe.api.app:create_app --factory --host 127.0.0.1 --port $(PORT) --timeout-graceful-shutdown 5
 
 cameras:  ## List the cameras in the config
 	$(UVRUN) ppe cameras

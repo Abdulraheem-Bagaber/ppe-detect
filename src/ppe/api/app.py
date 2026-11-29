@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 
@@ -63,6 +64,9 @@ def create_app(
         app.state.api_key = os.environ.get(API_KEY_ENV, "")
         app.state.detector = None
         app.state.detector_error = None
+        # Set first thing on shutdown: open preview and live-feed streams watch
+        # it, so they end within a second instead of holding threads open.
+        app.state.closing = threading.Event()
         try:
             if detector is not None:
                 loaded = detector
@@ -90,6 +94,7 @@ def create_app(
         try:
             yield
         finally:
+            app.state.closing.set()
             if app.state.monitor is not None:
                 app.state.monitor.stop_all(settings.api.shutdown_timeout_s)
             services.shutdown(settings.api.shutdown_timeout_s)

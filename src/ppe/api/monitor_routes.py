@@ -6,6 +6,10 @@
     GET  /events                   stored events; filter by camera, type, time
     GET  /events/{id}/snapshot     the event's JPEG (looked up by id, never by path)
     GET  /metrics                  queue depths, drops, deliveries per output
+    GET  /cameras/{id}/stream      blurred MJPEG preview (reuses the monitor's frames)
+    GET  /events/stream            live events, as Server-Sent Events
+    GET  /stats                    counts per camera and per type (default: today, local time)
+    GET  /dashboard                the page that shows all of the above
 
 The service binds to 127.0.0.1 by default; the API key guards the endpoints
 that change state, so another local user cannot switch cameras off.
@@ -14,13 +18,17 @@ that change state, so another local user cannot switch cameras off.
 from __future__ import annotations
 
 import hmac
+import json
+import queue
 import re
-from datetime import datetime
+import time
+from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 
 from ppe.core.types import ViolationType
 
@@ -28,6 +36,22 @@ router = APIRouter()
 
 EVENT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 MAX_EVENTS = 500
+STREAM_BOUNDARY = "ppepreview"
+SSE_HEARTBEAT_S = 15.0
+SSE_POLL_S = 1.0
+STREAM_IDLE_RESEND_S = 2.0
+NL = "\n"
+SSE_END = "\n\n"  # a blank line ends one Server-Sent Event
+CRLF = b"\r\n"
+
+
+def _mjpeg_part(jpeg: bytes) -> bytes:
+    """One frame of a multipart/x-mixed-replace stream."""
+    head = f"--{STREAM_BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n"
+    return head.encode() + jpeg + CRLF
+
+
+DASHBOARD_HTML = Path(__file__).parent / "static" / "dashboard.html"
 
 
 def require_api_key(request: Request, x_api_key: Annotated[str | None, Header()] = None) -> None:
@@ -137,3 +161,125 @@ def metrics(request: Request) -> dict[str, object]:
         for s in (monitor.statuses() if monitor is not None else [])
     }
     return report
+
+
+# --- dashboard ------------------------------------------------------------
+
+
+@router.get("/dashboard", response_class=HTMLResponse)
+def dashboard() -> HTMLResponse:
+    """Plain HTML and JS: no build step, nothing fetched from the internet."""
+    return HTMLResponse(DASHBOARD_HTML.read_text(encoding="utf-8"))
+
+
+@router.get("/cameras/{camera_id}/stream")
+def camera_stream(
+    request: Request,
+    camera_id: str,
+    frames: Annotated[int, Query(ge=0, description="Stop after N frames; 0 = forever.")] = 0,
+) -> StreamingResponse:
+    """MJPEG preview: the monitor's newest frame, blurred and boxed, downscaled.
+
+    Never runs detection: it reuses the result the camera thread already has.
+    """
+    worker = _worker(request, camera_id)
+    interval = 1.0 / request.app.state.config.dashboard.stream_fps
+
+    closing = request.app.state.closing
+
+    def parts() -> Iterator[bytes]:
+        sent, last, part, last_sent_at = 0, None, b"", time.monotonic()
+        while (frames == 0 or sent < frames) and not closing.is_set():
+            latest = worker.latest
+            if latest is not None and latest is not last:
+                jpeg = worker.preview.jpeg(latest)
+                if jpeg is not None:
+                    last, part = latest, _mjpeg_part(jpeg)
+                    sent += 1
+                    last_sent_at = time.monotonic()
+                    yield part
+            elif time.monotonic() - last_sent_at > STREAM_IDLE_RESEND_S:
+                # Camera stopped or stalled: resend the last frame now and then.
+                # A generator only learns the browser has gone when it sends,
+                # so without this a stream of a stopped camera would loop forever.
+                last_sent_at = time.monotonic()
+                yield part
+            time.sleep(interval)
+
+    return StreamingResponse(
+        parts(),
+        media_type=f"multipart/x-mixed-replace; boundary={STREAM_BOUNDARY}",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/events/stream")
+def event_stream(
+    request: Request,
+    camera: str | None = None,
+    type: Annotated[ViolationType | None, Query()] = None,
+    limit: Annotated[int, Query(ge=0, description="Stop after N events; 0 = forever.")] = 0,
+) -> StreamingResponse:
+    """New events as Server-Sent Events, as they are stored.
+
+    Each message is ``event: violation`` with the event JSON (plus
+    ``snapshot_url``) as data and the event id as ``id``. A comment line is
+    sent every 15 s so proxies keep the connection open.
+    """
+    broadcaster = request.app.state.services.broadcaster
+    inbox = broadcaster.subscribe()
+
+    closing = request.app.state.closing
+
+    def messages() -> Iterator[str]:
+        sent = 0
+        quiet_since = time.monotonic()
+        try:
+            yield "retry: 3000" + SSE_END
+            while (limit == 0 or sent < limit) and not closing.is_set():
+                # Short waits, so the app shutting down ends this within a second
+                # instead of leaving a thread blocked for the whole heartbeat.
+                try:
+                    event = inbox.get(timeout=min(SSE_POLL_S, SSE_HEARTBEAT_S))
+                except queue.Empty:
+                    if time.monotonic() - quiet_since >= SSE_HEARTBEAT_S:
+                        quiet_since = time.monotonic()
+                        yield ": keep-alive" + SSE_END
+                    continue
+                quiet_since = time.monotonic()
+                if camera is not None and event.camera_id != camera:
+                    continue
+                if type is not None and event.type != type.value:
+                    continue
+                payload = json.dumps(event.to_json() | {"snapshot_url": _snapshot_url(event)})
+                yield f"id: {event.event_id}{NL}event: violation{NL}data: {payload}{SSE_END}"
+                sent += 1
+        finally:
+            broadcaster.unsubscribe(inbox)
+
+    return StreamingResponse(
+        messages(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/stats")
+def stats(
+    request: Request, since: datetime | None = None, until: datetime | None = None
+) -> dict[str, object]:
+    """Counts per camera and per type. Without ``since``: from local midnight today."""
+    for moment in (since, until):
+        if moment is not None and moment.tzinfo is None:
+            raise HTTPException(status_code=422, detail="since/until need a timezone offset")
+    local = timezone(timedelta(hours=request.app.state.config.dashboard.utc_offset_hours))
+    if since is None:
+        since = datetime.now(local).replace(hour=0, minute=0, second=0, microsecond=0)
+    store = request.app.state.services.store
+    return {
+        "since": since.isoformat(),
+        "until": until.isoformat() if until else None,
+        "total": store.count(since=since, until=until),
+        "by_camera": store.counts_by("camera_id", since=since, until=until),
+        "by_type": store.counts_by("type", since=since, until=until),
+    }

@@ -383,6 +383,19 @@ class OutputsConfig(_Base):
     milestone: MilestoneConfig = Field(default_factory=MilestoneConfig)
 
 
+class DashboardConfig(_Base):
+    """The /dashboard page: preview streams and the local time zone."""
+
+    stream_fps: float = Field(default=10.0, gt=0, le=30, description="Preview frames per second.")
+    stream_max_width: int = Field(
+        default=640, ge=160, description="Previews are downscaled to this."
+    )
+    stream_jpeg_quality: int = Field(default=60, ge=10, le=95)
+    utc_offset_hours: float = Field(
+        default=3.0, description="Local time for 'today' and display. Riyadh is UTC+3, no DST."
+    )
+
+
 class ApiConfig(_Base):
     host: str = "127.0.0.1"
     port: int = Field(default=8001, gt=0, lt=65536)
@@ -417,6 +430,7 @@ class AppConfig(BaseSettings):
     capture: CaptureConfig = Field(default_factory=CaptureConfig)
     storage: StorageConfig = Field(default_factory=StorageConfig)
     outputs: OutputsConfig = Field(default_factory=OutputsConfig)
+    dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
     seed: int = Field(default=1337, description="Fixed everywhere for reproducibility.")
 
     @model_validator(mode="after")

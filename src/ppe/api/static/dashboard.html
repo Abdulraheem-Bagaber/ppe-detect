@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PPE Monitor</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --ink: #1d2129; --muted: #6b7280; --line: #e3e5ea;
+    --ok: #15803d; --warn: #b45309; --off: #6b7280; --bad: #b91c1c; --accent: #1d4ed8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --panel: #1a1e24; --ink: #e8eaed; --muted: #9aa0a6; --line: #2c323a;
+            --ok: #4ade80; --warn: #fbbf24; --off: #9aa0a6; --bad: #f87171; --accent: #93b4ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center;
+           padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; }
+  .muted { color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+  .chip.bad { border-color: var(--bad); color: var(--bad); }
+  .chip.warn { border-color: var(--warn); color: var(--warn); }
+  main { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 16px; padding: 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0; }
+  section h2 { font-size: 14px; margin: 0 0 10px; }
+  .cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .cam { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .cam .view { position: relative; aspect-ratio: 4 / 3; background: #000; }
+  .cam img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  /* No stream (camera offline): show nothing rather than a broken-image icon. */
+  .cam img:not([src]) { visibility: hidden; }
+  .table-scroll { max-height: 520px; overflow: auto; }
+  .table-scroll thead th { position: sticky; top: 0; background: var(--panel); }
+  .cam .placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #9aa0a6; }
+  /* `display: grid` above would otherwise beat the hidden attribute. */
+  .cam .placeholder[hidden] { display: none; }
+  .cam .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px; }
+  .cam .name { font-weight: 600; }
+  .badge { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; color: #fff; }
+  .badge.online { background: var(--ok); } .badge.reconnecting { background: var(--warn); }
+  .badge.offline { background: var(--off); }
+  .cam .actions { margin-left: auto; display: flex; gap: 6px; }
+  button { font: inherit; font-size: 12px; padding: 3px 10px; border-radius: 4px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+  button:hover { border-color: var(--accent); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .counts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-bottom: 10px; }
+  .filters label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+  select, input { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line);
+                  border-radius: 4px; background: var(--panel); color: var(--ink); }
+  .feed { list-style: none; margin: 0; padding: 0; max-height: 520px; overflow: auto; }
+  .feed li { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 8px 4px;
+             border-bottom: 1px solid var(--line); }
+  .feed li.new { animation: flash 1.5s ease-out; }
+  @keyframes flash { from { background: rgba(185, 28, 28, .18); } to { background: transparent; } }
+  .thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 4px; cursor: zoom-in; background: #000; }
+  .type { font-weight: 600; color: var(--bad); }
+  .empty { color: var(--muted); padding: 8px 4px; }
+  dialog { border: none; padding: 0; background: transparent; max-width: 95vw; }
+  dialog::backdrop { background: rgba(0, 0, 0, .75); }
+  dialog img { max-width: 95vw; max-height: 85vh; display: block; border-radius: 6px; }
+  dialog p { color: #fff; margin: 6px 0 0; text-align: center; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PPE Monitor</h1>
+  <span class="muted" id="clock"></span>
+  <div class="chips" id="health" aria-label="output health"></div>
+</header>
+
+<main>
+  <div style="display:grid; gap:16px; min-width:0">
+    <section>
+      <h2>Cameras</h2>
+      <div class="cams" id="cams"></div>
+      <p class="note">Previews are blurred and reuse the monitor's detections; they never run the model again.
+        Start / stop asks for the API key (<code>PPE_API_KEY</code> in <code>.env</code>).</p>
+    </section>
+
+    <section>
+      <h2>Events</h2>
+      <div class="filters">
+        <label>Camera <select id="f-camera"><option value="">All</option></select></label>
+        <label>Type
+          <select id="f-type">
+            <option value="">All</option><option>no_helmet</option><option>no_vest</option><option>no_ppe</option>
+          </select>
+        </label>
+        <label>From (Riyadh) <input type="datetime-local" id="f-since"></label>
+        <label>To (Riyadh) <input type="datetime-local" id="f-until"></label>
+        <button id="f-apply">Apply</button>
+        <button id="f-clear">Clear</button>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Camera</th><th>Type</th><th class="n">Conf.</th><th>Snapshot</th></tr></thead>
+          <tbody id="history"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div style="display:grid; gap:16px; align-content:start; min-width:0">
+    <section>
+      <h2>Today <span class="muted" id="today-total"></span></h2>
+      <div class="counts">
+        <table><thead><tr><th>Camera</th><th class="n">Events</th></tr></thead><tbody id="by-camera"></tbody></table>
+        <table><thead><tr><th>Type</th><th class="n">Events</th></tr></thead><tbody id="by-type"></tbody></table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Live feed <span class="muted" id="feed-state">connecting…</span></h2>
+      <ul class="feed" id="feed"><li class="empty" id="feed-empty">Waiting for events…</li></ul>
+    </section>
+  </div>
+</main>
+
+<dialog id="zoom"><img alt="event snapshot" id="zoom-img"><p id="zoom-caption"></p></dialog>
+
+<script>
+"use strict";
+// Every value that comes from the server is inserted with textContent, never
+// innerHTML: camera ids and event fields cannot inject markup or scripts.
+
+let offsetHours = 3;  // replaced from /config (dashboard.utc_offset_hours)
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs = {}, text) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+// Local (Riyadh) wall time, from any ISO timestamp.
+function localTime(iso, withDate = false) {
+  const shifted = new Date(Date.parse(iso) + offsetHours * 3600e3).toISOString();
+  return withDate ? shifted.slice(0, 19).replace("T", " ") : shifted.slice(11, 19);
+}
+// A datetime-local input (Riyadh wall time) -> ISO with the offset.
+function toIso(localValue) {
+  if (!localValue) return "";
+  const sign = offsetHours >= 0 ? "+" : "-";
+  const h = String(Math.floor(Math.abs(offsetHours))).padStart(2, "0");
+  const m = String(Math.round((Math.abs(offsetHours) % 1) * 60)).padStart(2, "0");
+  return `${localValue.length === 16 ? localValue + ":00" : localValue}${sign}${h}:${m}`;
+}
+
+async function getJson(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return response.json();
+}
+
+// --- cameras -------------------------------------------------------------
+const cards = new Map();
+
+function cameraCard(cam) {
+  const card = el("div", { class: "cam", "data-testid": "camera" });
+  const view = el("div", { class: "view" });
+  const img = el("img", { alt: `${cam.id} live preview (faces blurred)` });
+  const placeholder = el("div", { class: "placeholder" }, "offline");
+  view.append(img, placeholder);
+  const meta = el("div", { class: "meta" });
+  const name = el("span", { class: "name" }, cam.id);
+  const badge = el("span", { class: "badge" });
+  const fps = el("span", { class: "muted" });
+  const actions = el("div", { class: "actions" });
+  const start = el("button", { type: "button" }, "Start");
+  const stop = el("button", { type: "button" }, "Stop");
+  start.addEventListener("click", () => control(cam.id, "start"));
+  stop.addEventListener("click", () => control(cam.id, "stop"));
+  actions.append(start, stop);
+  meta.append(name, badge, fps, actions);
+  card.append(view, meta);
+  $("cams").append(card);
+  return { img, placeholder, badge, fps, streaming: false };
+}
+
+function renderCameras(cams) {
+  if (!cams.length && !cards.size) {
+    $("cams").replaceChildren(el("p", { class: "empty" }, "No cameras configured (cameras: in configs/default.yaml)."));
+    return;
+  }
+  for (const cam of cams) {
+    const card = cards.get(cam.id) || cards.set(cam.id, cameraCard(cam)).get(cam.id);
+    card.badge.textContent = cam.status;
+    card.badge.className = `badge ${cam.status}`;
+    card.fps.textContent = cam.status === "offline" ? ""
+      : `${cam.fps.toFixed(0)} fps · detect ${cam.detect_fps.toFixed(1)}/${cam.detect_fps_target}`;
+    const live = cam.status !== "offline";
+    if (live && !card.streaming) {
+      card.img.src = `/cameras/${encodeURIComponent(cam.id)}/stream?t=${Date.now()}`;
+      card.streaming = true;
+    } else if (!live && card.streaming) {
+      card.img.removeAttribute("src");
+      card.streaming = false;
+    }
+    card.placeholder.textContent = cam.status === "reconnecting" ? "reconnecting…" : "offline";
+    card.placeholder.hidden = cam.status === "online";
+  }
+  const select = $("f-camera");
+  for (const cam of cams) {
+    if (![...select.options].some((o) => o.value === cam.id)) select.append(el("option", { value: cam.id }, cam.id));
+  }
+  if (![...select.options].some((o) => o.value === "upload")) select.append(el("option", { value: "upload" }, "upload"));
+}
+
+async function control(cameraId, action) {
+  let key = sessionStorage.getItem("ppeApiKey");
+  if (!key) {
+    key = prompt(`API key to ${action} ${cameraId} (PPE_API_KEY in .env):`);
+    if (!key) return;
+  }
+  const response = await fetch(`/cameras/${encodeURIComponent(cameraId)}/${action}`,
+    { method: "POST", headers: { "X-API-Key": key } });
+  if (response.status === 401) {
+    sessionStorage.removeItem("ppeApiKey");
+    alert("Wrong API key.");
+    return;
+  }
+  if (!response.ok) { alert(`Could not ${action} ${cameraId}: HTTP ${response.status}`); return; }
+  sessionStorage.setItem("ppeApiKey", key);  // this tab only; gone when it closes
+  refreshCameras();
+}
+
+// --- health, counts --------------------------------------------------------
+function renderHealth(metrics) {
+  const chips = [];
+  for (const [name, out] of Object.entries(metrics.outputs.by_output)) {
+    const pending = out.outbox.pending || 0, failed = out.outbox.failed || 0;
+    const chip = el("span", { class: `chip ${failed ? "bad" : pending ? "warn" : ""}`, "data-testid": `health-${name}` },
+      `${name}: ${pending} pending · ${failed} failed`);
+    chips.push(chip);
+  }
+  const dropped = metrics.storage.dropped + metrics.outputs.dropped;
+  chips.push(el("span", { class: `chip ${dropped ? "bad" : ""}` },
+    `queues: ${metrics.storage.queue_depth + metrics.outputs.queue_depth} waiting · ${dropped} dropped`));
+  $("health").replaceChildren(...chips);
+}
+
+function countRows(target, counts) {
+  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => { const tr = el("tr"); tr.append(el("td", {}, k), el("td", { class: "n" }, String(v))); return tr; });
+  target.replaceChildren(...(rows.length ? rows : [el("tr", {}, "")]));
+  if (!rows.length) target.firstChild.append(el("td", { class: "empty", colspan: "2" }, "none yet"));
+}
+
+function renderStats(stats) {
+  $("today-total").textContent = `· ${stats.total} since 00:00`;
+  countRows($("by-camera"), stats.by_camera);
+  countRows($("by-type"), stats.by_type);
+}
+
+// --- events: history table, live feed, zoom ---------------------------------
+function thumb(event) {
+  if (!event.snapshot_url) return el("span", { class: "muted" }, "—");
+  const img = el("img", { class: "thumb", src: event.snapshot_url, alt: `${event.type} snapshot`, loading: "lazy" });
+  img.addEventListener("click", () => {
+    $("zoom-img").src = event.snapshot_url;
+    $("zoom-caption").textContent =
+      `${localTime(event.timestamp, true)} · ${event.camera_id} · ${event.type} · track #${event.track_id}`;
+    $("zoom").showModal();
+  });
+  return img;
+}
+$("zoom").addEventListener("click", () => $("zoom").close());
+
+function filters() {
+  return { camera: $("f-camera").value, type: $("f-type").value,
+           since: toIso($("f-since").value), until: toIso($("f-until").value) };
+}
+
+function matches(event, f) {
+  if (f.camera && event.camera_id !== f.camera) return false;
+  if (f.type && event.type !== f.type) return false;
+  const t = Date.parse(event.timestamp);
+  if (f.since && t < Date.parse(f.since)) return false;
+  if (f.until && t >= Date.parse(f.until)) return false;
+  return true;
+}
+
+async function loadHistory() {
+  const params = new URLSearchParams({ limit: "100" });
+  for (const [k, v] of Object.entries(filters())) if (v) params.set(k, v);
+  try {
+    const events = await getJson(`/events?${params}`);
+    const rows = events.map((e) => {
+      const tr = el("tr");
+      const shot = el("td"); shot.append(thumb(e));
+      tr.append(el("td", {}, localTime(e.timestamp, true)), el("td", {}, e.camera_id),
+                el("td", { class: "type" }, e.type), el("td", { class: "n" }, e.confidence.toFixed(2)), shot);
+      return tr;
+    });
+    $("history").replaceChildren(...(rows.length ? rows : [el("tr")]));
+    if (!rows.length) $("history").firstChild.append(el("td", { class: "empty", colspan: "5" }, "No events match."));
+  } catch (err) {
+    $("history").replaceChildren(el("tr"));
+    $("history").firstChild.append(el("td", { class: "empty", colspan: "5" }, String(err)));
+  }
+}
+
+const shown = new Set();  // event ids already in the feed (seeded + live can overlap)
+
+function addToFeed(event, live = true) {
+  if (shown.has(event.event_id) || !matches(event, filters())) return;
+  shown.add(event.event_id);
+  $("feed-empty")?.remove();
+  const li = el("li", { class: live ? "new" : "", "data-testid": "feed-item" });
+  const body = el("div");
+  const top = el("div");
+  top.append(el("span", { class: "type" }, event.type), document.createTextNode("  "),
+             el("span", { class: "muted" }, localTime(event.timestamp)));
+  body.append(top, el("div", {}, `${event.camera_id} · track #${event.track_id} · conf ${event.confidence.toFixed(2)}`));
+  li.append(thumb(event), body);
+  $("feed").prepend(li);
+  while ($("feed").children.length > 100) $("feed").lastChild.remove();
+}
+
+function connectFeed() {
+  const source = new EventSource("/events/stream");
+  source.addEventListener("open", () => { $("feed-state").textContent = "· live"; });
+  source.addEventListener("error", () => { $("feed-state").textContent = "· reconnecting…"; });
+  source.addEventListener("violation", (message) => {
+    const event = JSON.parse(message.data);
+    addToFeed(event);
+    refreshStats();
+    if (matches(event, filters())) refreshHistorySoon();
+  });
+}
+
+// Several events can land together; reload the table once, not once each.
+let historyTimer = null;
+function refreshHistorySoon() {
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(loadHistory, 300);
+}
+
+// --- refresh loop ------------------------------------------------------------
+async function refreshCameras() { try { renderCameras(await getJson("/cameras")); } catch (e) { console.warn(e); } }
+async function refreshStats() { try { renderStats(await getJson("/stats")); } catch (e) { console.warn(e); } }
+async function refreshHealth() { try { renderHealth(await getJson("/metrics")); } catch (e) { console.warn(e); } }
+
+function tick() {
+  $("clock").textContent = `Riyadh ${localTime(new Date().toISOString(), true)}`;
+}
+
+$("f-apply").addEventListener("click", loadHistory);
+$("f-clear").addEventListener("click", () => {
+  for (const id of ["f-camera", "f-type", "f-since", "f-until"]) $(id).value = "";
+  loadHistory();
+});
+
+(async function start() {
+  try { offsetHours = (await getJson("/config")).dashboard.utc_offset_hours; } catch (e) { console.warn(e); }
+  tick(); setInterval(tick, 1000);
+  await Promise.all([refreshCameras(), refreshStats(), refreshHealth(), loadHistory()]);
+  setInterval(refreshCameras, 2000);
+  setInterval(() => { refreshStats(); refreshHealth(); }, 5000);
+  // Start the feed with what already happened, then go live. Without this an
+  // event fired just before the page connected would never appear.
+  try {
+    const recent = await getJson("/events?limit=20");
+    for (const event of recent.reverse()) addToFeed(event, false);
+  } catch (e) { console.warn(e); }
+  connectFeed();
+})();
+</script>
+</body>
+</html>
