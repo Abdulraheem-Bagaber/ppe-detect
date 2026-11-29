@@ -4,7 +4,10 @@ UV ?= uv
 # Which torch build this machine holds. Written by `make cpu` / `make gpu` and
 # remembered in a gitignored file, so every target below selects the same
 # extra and no command can silently revert the other one.
-TORCH := $(shell cat .torch 2>/dev/null || echo cpu)
+# `tr` strips anything but letters, so a BOM or trailing newline cannot leak in.
+TORCH := $(shell tr -cd 'a-z' < .torch 2>/dev/null || echo cpu)
+TORCH := $(if $(TORCH),$(TORCH),cpu)
+PORT ?= 8001
 UVRUN := $(UV) run --extra $(TORCH)
 
 .PHONY: help install hooks cpu gpu test test-fast lint format typecheck check \
@@ -65,13 +68,11 @@ export:  ## Phase 6: export to ONNX and verify parity
 benchmark:  ## Phase 7: latency and throughput across backends
 	$(UVRUN) python scripts/benchmark.py
 
-serve:  ## Run the API locally
-	$(UVRUN) uvicorn ppe.api.app:create_app --factory --reload
+serve:  ## Run the API locally, reloading on code changes
+	$(UVRUN) uvicorn ppe.api.app:create_app --factory --reload --port $(PORT)
 
-viewer:  ## Run the local debug viewer at http://127.0.0.1:8000
-	# Scoped to this command only; make does not export it to the caller.
-	PPE_MODEL__WEIGHTS=runs/train/baseline/weights/best.pt \
-	$(UVRUN) uvicorn ppe.api.app:create_app --factory --port 8000
+viewer:  ## Run the local debug viewer at http://127.0.0.1:8001
+	$(UVRUN) uvicorn ppe.api.app:create_app --factory --port $(PORT)
 
 clean:  ## Remove caches and build artefacts
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage coverage.xml

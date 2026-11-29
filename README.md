@@ -152,7 +152,7 @@ docker build -f docker/Dockerfile -t ppe-detect .
 ```
 
 ```bash
-docker run -p 8000:8000 -v "$PWD/models:/app/models:ro"   -e PPE_MODEL__BACKEND=onnx -e PPE_MODEL__WEIGHTS=/app/models/ppe.onnx ppe-detect
+docker run -p 8001:8001 -v "$PWD/models:/app/models:ro"   -e PPE_MODEL__BACKEND=onnx -e PPE_MODEL__WEIGHTS=/app/models/ppe.onnx ppe-detect
 ```
 
 | | |
@@ -302,7 +302,7 @@ A local debug viewer, for inspecting output frame by frame:
 make viewer
 ```
 
-Then open <http://127.0.0.1:8000> and drop in a video. Frames stream back
+Then open <http://127.0.0.1:8001> and drop in a video. Frames stream back
 annotated **as the pipeline produces them** -- on a GPU that outruns real-time
 playback, so it reads as live video with boxes rather than a progress bar
 followed by a file. Green for compliant, red for violation, **grey for

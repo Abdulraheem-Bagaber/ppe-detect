@@ -29,7 +29,7 @@ def isolate_from_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Strip every ``PPE_*`` variable for the duration of each test.
 
     Without this the suite passes or fails depending on the shell it is run
-    from. The concrete case that prompted it: ``make viewer`` exports
+    from. The concrete case that prompted it: ``make viewer`` used to export
     ``PPE_MODEL__WEIGHTS`` so the server can find the trained model, PowerShell
     keeps that set for the rest of the session, and a later ``make check`` in
     the same terminal saw two tests fail -- a fixture asked for a deliberately

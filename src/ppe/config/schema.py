@@ -27,7 +27,7 @@ class ModelConfig(_Base):
     """Detector backend selection and inference thresholds."""
 
     backend: str = Field(default="ultralytics", description="'ultralytics' or 'onnx'.")
-    weights: str = Field(default="models/yolov8n-ppe.pt")
+    weights: str = Field(default="runs/train/baseline/weights/best.pt")
     imgsz: int = Field(default=640, gt=0)
     conf_threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     iou_threshold: float = Field(default=0.45, ge=0.0, le=1.0)
@@ -231,7 +231,7 @@ class PrivacyConfig(_Base):
 
 class ApiConfig(_Base):
     host: str = "127.0.0.1"
-    port: int = Field(default=8000, gt=0, lt=65536)
+    port: int = Field(default=8001, gt=0, lt=65536)
     max_upload_mb: int = Field(default=512, gt=0)
     return_annotated_frames: bool = False
 

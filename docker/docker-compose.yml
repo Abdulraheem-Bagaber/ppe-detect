@@ -5,7 +5,7 @@ services:
       dockerfile: docker/Dockerfile
     image: ppe-detect:latest
     ports:
-      - "8000:8000"
+      - "8001:8001"
     environment:
       # Everything in configs/default.yaml can be overridden this way; the
       # image ships one config and is retuned per site without a rebuild.
@@ -19,7 +19,7 @@ services:
       - ../configs:/app/configs:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=4)"]
       interval: 30s
       timeout: 5s
       retries: 3

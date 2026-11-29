@@ -10,7 +10,7 @@ seed: 1337
 
 model:
   backend: ultralytics          # 'ultralytics' (dev) or 'onnx' (served path)
-  weights: models/yolov8n-ppe.pt
+  weights: runs/train/baseline/weights/best.pt  # what scripts/train.py writes
   imgsz: 640
   conf_threshold: 0.25
   iou_threshold: 0.45
@@ -75,6 +75,6 @@ privacy:
 
 api:
   host: 127.0.0.1
-  port: 8000
+  port: 8001
   max_upload_mb: 512
   return_annotated_frames: false

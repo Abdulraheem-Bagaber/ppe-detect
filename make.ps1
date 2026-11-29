@@ -62,7 +62,20 @@ $script:Uv = Resolve-Uv
 # Which torch build this machine holds. Written by the cpu/gpu targets and
 # remembered in a gitignored file, so every command selects the same extra
 # and nothing can silently revert the other build.
-$script:Torch = if (Test-Path .torch) { (Get-Content .torch -Raw).Trim() } else { 'cpu' }
+# Trim the BOM too: older versions of this script wrote one, and `cat .torch`
+# in the Makefile then produced an invalid extra name.
+$script:Torch = if (Test-Path .torch) { (Get-Content .torch -Raw).Trim().TrimStart([char]0xFEFF) } else { 'cpu' }
+
+# The app's port. Kept off the common default, which other local services use.
+$script:Port = '8001'
+
+function Set-TorchBuild {
+    param([string]$Build)
+    # WriteAllText writes UTF-8 *without* a BOM. PowerShell 5.1's
+    # `Set-Content -Encoding utf8` adds one, which breaks `cat .torch` in bash.
+    [System.IO.File]::WriteAllText((Join-Path $PSScriptRoot '.torch'), $Build)
+    $script:Torch = $Build
+}
 
 function Invoke-Uv {
     param([string[]]$Arguments)
@@ -103,15 +116,13 @@ switch ($Target) {
     'install'      { Invoke-Uv @('sync', '--extra', $script:Torch, '--dev') }
     'hooks'        { Invoke-Uv @('run', '--extra', $script:Torch, 'pre-commit', 'install') }
     'gpu'          {
-        Set-Content -Path .torch -Value 'gpu' -NoNewline -Encoding utf8
-        $script:Torch = 'gpu'
+        Set-TorchBuild 'gpu'
         Invoke-Uv @('sync', '--extra', 'gpu', '--dev')
         Invoke-Uv @('run', '--extra', 'gpu', 'python', '-c',
             "import torch; print('torch', torch.__version__, '| cuda', torch.cuda.is_available())")
     }
     'cpu'          {
-        Set-Content -Path .torch -Value 'cpu' -NoNewline -Encoding utf8
-        $script:Torch = 'cpu'
+        Set-TorchBuild 'cpu'
         Invoke-Uv @('sync', '--extra', 'cpu', '--dev')
     }
     'test'         { Invoke-Uv (@('run', '--extra', $script:Torch, 'pytest') + $Rest) }
@@ -137,23 +148,13 @@ switch ($Target) {
     'benchmark'    { Invoke-Uv (@('run', '--extra', $script:Torch, 'python', 'scripts/benchmark.py') + $Rest) }
     'serve'        {
         Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.api.app:create_app',
-            '--factory', '--reload')
+            '--factory', '--reload', '--port', $script:Port)
     }
     'viewer'       {
-        # Restored afterwards: PowerShell keeps $env: set for the whole session,
-        # and leaving PPE_MODEL__WEIGHTS behind made a later `make check` in the
-        # same terminal fail two tests that expected a missing model. The suite
-        # now isolates itself too, but a task runner should not quietly rewrite
-        # the shell it was called from.
-        $previous = $env:PPE_MODEL__WEIGHTS
-        $env:PPE_MODEL__WEIGHTS = 'runs/train/baseline/weights/best.pt'
-        Write-Host 'debug viewer: http://127.0.0.1:8000' -ForegroundColor Cyan
-        try {
-            Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.api.app:create_app',
-                '--factory', '--port', '8000')
-        } finally {
-            $env:PPE_MODEL__WEIGHTS = $previous
-        }
+        # No env vars needed: configs/default.yaml points at the trained model.
+        Write-Host "debug viewer: http://127.0.0.1:$($script:Port)" -ForegroundColor Cyan
+        Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.api.app:create_app',
+            '--factory', '--port', $script:Port)
     }
     'clean'        {
         foreach ($p in @('.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov',
