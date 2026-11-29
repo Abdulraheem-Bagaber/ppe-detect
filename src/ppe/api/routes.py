@@ -13,7 +13,7 @@ import uuid
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
@@ -59,6 +59,21 @@ def _event_to_model(event: ViolationEvent) -> ViolationEventModel:
         streak_length=event.streak_length,
         mean_person_confidence=event.mean_person_confidence,
     )
+
+
+UPLOAD_CAMERA_ID = "upload"
+
+
+def _upload_recorder(request: Request) -> Any:
+    """Uploads are stored like camera events, under the camera id "upload"."""
+    services = getattr(request.app.state, "services", None)
+    return services.recorder(UPLOAD_CAMERA_ID) if services is not None else None
+
+
+def _record(request: Request, recorder: Any, frame: Frame, result: FrameResult) -> None:
+    """Hand a frame's events to storage and delivery. Never blocks."""
+    if recorder is not None:
+        request.app.state.services.submit(recorder, frame, result)
 
 
 def _require_detector(request: Request) -> object:
@@ -141,8 +156,13 @@ async def analyse_upload(
 
     try:
         pipeline = Pipeline(config, detector)  # type: ignore[arg-type]
+        recorder = _upload_recorder(request)
+        results = []
         with VideoFileSource(temp_path) as source:
-            results = list(pipeline.run(source))
+            for frame in source:
+                result = pipeline.process_frame(frame.image, frame.index, frame.timestamp_s)
+                _record(request, recorder, frame.image, result)
+                results.append(result)
         events = [e for r in results for e in r.events]
         duration = results[-1].timestamp_s if results else 0.0
         return AnalyseResponse(
@@ -229,6 +249,7 @@ async def review_upload(
 
     try:
         pipeline = Pipeline(config, detector)  # type: ignore[arg-type]
+        recorder = _upload_recorder(request)
         detections: Counter[str] = Counter()
         skipped: Counter[str] = Counter()
         events: list[ViolationEvent] = []
@@ -244,6 +265,7 @@ async def review_upload(
                 result = pipeline.process_frame(
                     source_frame.image, source_frame.index, source_frame.timestamp_s
                 )
+                _record(request, recorder, source_frame.image, result)
                 pairs.append((source_frame.image, result))
                 for d in result.detections:
                     detections[d.label.value] += 1
@@ -376,6 +398,7 @@ def _stream_frames(request: Request, review_id: str, stride: int) -> Iterator[by
         raise HTTPException(status_code=404, detail="no such review")
 
     pipeline = Pipeline(config, detector)  # type: ignore[arg-type]
+    recorder = _upload_recorder(request)
     detections: Counter[str] = Counter()
     skipped: Counter[str] = Counter()
     events: list[ViolationEvent] = []
@@ -391,6 +414,7 @@ def _stream_frames(request: Request, review_id: str, stride: int) -> Iterator[by
             result = pipeline.process_frame(
                 source_frame.image, source_frame.index, source_frame.timestamp_s
             )
+            _record(request, recorder, source_frame.image, result)
             pairs.append((source_frame.image, result))
             for d in result.detections:
                 detections[d.label.value] += 1

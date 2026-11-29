@@ -25,18 +25,18 @@ log = logging.getLogger("ppe.storage")
 
 POLL_S = 0.2
 
-Job = tuple[Frame, FrameResult, datetime]
+Job = tuple[EventRecorder, Frame, FrameResult, datetime]
 
 
 class RecordingWorker:
+    """One worker shared by every camera and upload; each job says which recorder."""
+
     def __init__(
         self,
-        recorder: EventRecorder,
         queue_size: int,
         on_stored: Callable[[StoredEvent], None] | None = None,
         metrics: Metrics | None = None,
     ) -> None:
-        self.recorder = recorder
         self.on_stored = on_stored
         self.metrics = metrics or Metrics()
         self._queue: DropOldestQueue[Job] = DropOldestQueue(queue_size)
@@ -47,12 +47,12 @@ class RecordingWorker:
         self._thread.start()
         return self
 
-    def submit(self, frame: Frame, result: FrameResult) -> None:
+    def submit(self, recorder: EventRecorder, frame: Frame, result: FrameResult) -> None:
         """Called on the camera thread. Never blocks, never raises for a full queue."""
         if not result.events:
             return
         # Stamped here, on the camera thread, so latency includes the queue.
-        if not self._queue.put((frame, result, datetime.now(UTC))):
+        if not self._queue.put((recorder, frame, result, datetime.now(UTC))):
             self.metrics.inc("storage.queue.dropped")
             log.warning("storage queue full: dropped the oldest pending event")
 
@@ -63,9 +63,9 @@ class RecordingWorker:
                 if self._stop.is_set():
                     return
                 continue
-            frame, result, detected_at = job
+            recorder, frame, result, detected_at = job
             try:
-                stored = self.recorder.record(frame, result, detected_at)
+                stored = recorder.record(frame, result, detected_at)
             except Exception:
                 # A bad row must not kill the worker; the next event still gets stored.
                 self.metrics.inc("storage.errors")

@@ -168,24 +168,12 @@ def watch(
     delivery to webhook / MQTT all run on background threads, so a slow disk
     or a dead receiver never costs a frame.
     """
-    from ppe.core.metrics import Metrics
     from ppe.detection.factory import build_detector
-    from ppe.outputs import build_outputs
-    from ppe.outputs.dispatcher import Dispatcher
+    from ppe.monitor import EventServices
     from ppe.pipeline.runner import Pipeline
-    from ppe.storage import EventRecorder, EventStore
-    from ppe.storage.retention import RetentionWorker
-    from ppe.storage.worker import RecordingWorker
 
     log = logging.getLogger("ppe.watch")
     config, camera, source, stopping = _open_camera(camera_id, config_path, seconds)
-    metrics = Metrics()
-    store = EventStore(config.storage.db_path)
-    retention = RetentionWorker(
-        store, config.storage.snapshot_dir, config.storage.retention_days
-    ).start()
-    dispatcher = Dispatcher(store, build_outputs(config.outputs), config.outputs, metrics).start()
-    recorder = EventRecorder(camera.id, store, config, outputs=dispatcher.output_names)
 
     def stored(event: StoredEvent) -> None:
         log.info(
@@ -195,38 +183,32 @@ def watch(
             event.confidence,
             event.snapshot_path,
         )
-        dispatcher.submit(event)
 
-    recording = RecordingWorker(recorder, config.storage.queue_size, stored, metrics).start()
+    services = EventServices(config, on_stored=stored).start()
+    recorder = services.recorder(camera.id)
     pipeline = Pipeline(config, build_detector(config.model))
     log.info(
         "watching %s; events -> %s; outputs: %s",
         camera.id,
         config.storage.db_path,
-        ", ".join(dispatcher.output_names) or "none",
+        ", ".join(services.dispatcher.output_names) or "none",
     )
 
     frames = 0
     for frame in source:
         result = pipeline.process_frame(frame.image, frame.index, frame.timestamp_s)
-        recording.submit(frame.image, result)  # returns immediately
+        services.submit(recorder, frame.image, result)  # returns immediately
         frames += 1
         if stopping.is_set():
             break
 
-    # Let the background work finish before exiting (a file run ends abruptly).
-    recording.stop()
-    if not dispatcher.wait_idle(timeout=OUTPUT_DRAIN_S):
-        log.warning(
-            "outputs still busy after %.0fs; the rest stay pending in the outbox", OUTPUT_DRAIN_S
-        )
-    dispatcher.stop()
-    retention.stop()
+    # A file run ends abruptly: let storage and delivery finish first.
+    services.shutdown(OUTPUT_DRAIN_S)
     log.info(
         "done: %d frames | metrics %s | outbox %s",
         frames,
-        metrics.snapshot(),
-        store.outbox_counts(),
+        services.metrics.snapshot(),
+        services.store.outbox_counts(),
     )
 
 

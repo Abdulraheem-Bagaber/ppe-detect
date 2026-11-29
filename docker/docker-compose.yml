@@ -5,7 +5,8 @@ services:
       dockerfile: docker/Dockerfile
     image: ppe-detect:latest
     ports:
-      - "8001:8001"
+      # Published on localhost only; reach it from elsewhere via a reverse proxy.
+      - "127.0.0.1:8001:8001"
     environment:
       # Everything in configs/default.yaml can be overridden this way; the
       # image ships one config and is retuned per site without a rebuild.

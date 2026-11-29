@@ -30,6 +30,7 @@ from ppe.core.types import (
     ViolationEvent,
 )
 from ppe.pipeline.runner import FrameResult
+from tests.conftest import isolated
 
 PERSON = Detection(BBox(60.0, 40.0, 140.0, 280.0), PPEClass.PERSON, 0.9)
 
@@ -150,7 +151,7 @@ class StubDetector:
 
 @pytest.fixture
 def api() -> TestClient:
-    app = create_app(AppConfig())
+    app = create_app(isolated(), detector=StubDetector())
     with TestClient(app) as client:
         app.state.detector = StubDetector()
         app.state.detector_error = None
@@ -209,7 +210,7 @@ class TestReviewUpload:
     def test_it_refuses_without_a_model(self, tmp_path: Path) -> None:
         from ppe.config.schema import ModelConfig
 
-        app = create_app(AppConfig(model=ModelConfig(weights="nope.pt")))
+        app = create_app(isolated(AppConfig(model=ModelConfig(weights="nope.pt"))))
         with TestClient(app) as client:
             video = tiny_video(tmp_path / "clip.mp4")
             response = client.post(

@@ -16,6 +16,7 @@ from ppe.api.app import create_app
 from ppe.config.schema import AppConfig, ModelConfig, PrivacyConfig
 from ppe.core.protocols import DetectorMetadata
 from ppe.core.types import Detection, Frame
+from tests.conftest import isolated
 
 
 class StubDetector:
@@ -40,7 +41,7 @@ class StubDetector:
 
 @pytest.fixture
 def api() -> TestClient:
-    app = create_app(AppConfig())
+    app = create_app(isolated(), detector=StubDetector())
     with TestClient(app) as test_client:
         app.state.detector = StubDetector()
         app.state.detector_error = None
@@ -49,7 +50,7 @@ def api() -> TestClient:
 
 @pytest.fixture
 def api_without_model() -> TestClient:
-    app = create_app(AppConfig(model=ModelConfig(weights="does/not/exist.pt")))
+    app = create_app(isolated(AppConfig(model=ModelConfig(weights="does/not/exist.pt"))))
     with TestClient(app) as test_client:
         yield test_client
 
@@ -77,7 +78,7 @@ class TestHealth:
 
     def test_it_reports_blurring_being_off(self) -> None:
         config = AppConfig(privacy=PrivacyConfig(blur_faces=False))
-        app = create_app(config)
+        app = create_app(isolated(config), detector=StubDetector())
         with TestClient(app) as c:
             app.state.detector = StubDetector()
             assert c.get("/health").json()["blur_faces"] is False
@@ -107,7 +108,9 @@ class TestAnalyseUpload:
     def test_an_oversized_upload_is_rejected(self) -> None:
         from ppe.config.schema import ApiConfig
 
-        app = create_app(AppConfig(api=ApiConfig(max_upload_mb=1)))
+        app = create_app(
+            isolated(AppConfig(api=ApiConfig(max_upload_mb=1))), detector=StubDetector()
+        )
         with TestClient(app) as c:
             app.state.detector = StubDetector()
             big = io.BytesIO(b"\0" * (2 * 1024 * 1024))

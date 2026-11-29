@@ -197,6 +197,15 @@ class EventStore:
             )
             return {r[0]: (r[1], int(r[2]), r[3]) for r in rows}
 
+    def outbox_counts_by_output(self) -> dict[str, dict[str, int]]:
+        """output -> status -> count."""
+        with self._connect() as db:
+            rows = db.execute("SELECT output, status, COUNT(*) FROM outbox GROUP BY output, status")
+            result: dict[str, dict[str, int]] = {}
+            for output, status, count in rows:
+                result.setdefault(output, {})[status] = int(count)
+            return result
+
     def outbox_counts(self) -> dict[str, int]:
         """status -> number of deliveries. For the dashboard and the logs."""
         with self._connect() as db:
@@ -230,14 +239,18 @@ class EventStore:
             row = db.execute("SELECT * FROM events WHERE event_id = ?", (event_id,)).fetchone()
         return None if row is None else _from_row(row)
 
-    def latest(self, limit: int = 20, camera_id: str | None = None) -> list[StoredEvent]:
-        """Newest first."""
-        sql = "SELECT * FROM events"
-        args: list[object] = []
-        if camera_id is not None:
-            sql += " WHERE camera_id = ?"
-            args.append(camera_id)
-        sql += " ORDER BY timestamp DESC, rowid DESC LIMIT ?"
+    def latest(
+        self,
+        limit: int = 20,
+        camera_id: str | None = None,
+        *,
+        type: str | None = None,
+        since: datetime | str | None = None,
+        until: datetime | str | None = None,
+    ) -> list[StoredEvent]:
+        """Newest first, optionally filtered by camera, type and time range."""
+        where, args = _filters(type, camera_id, since, until)
+        sql = f"SELECT * FROM events{where} ORDER BY timestamp DESC, rowid DESC LIMIT ?"
         args.append(max(0, limit))
         with self._connect() as db:
             return [_from_row(r) for r in db.execute(sql, args)]

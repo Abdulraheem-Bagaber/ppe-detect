@@ -35,6 +35,7 @@ from ppe.core.types import BBox, Detection, Frame, PPEClass
 from ppe.pipeline.runner import Pipeline
 from ppe.storage import EventRecorder, EventStore
 from ppe.tracking.bytetrack import NullTracker
+from tests.conftest import isolated
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "ppe"
 W, H = 320, 320
@@ -132,7 +133,7 @@ def test_event_snapshots_on_disk_are_blurred(tmp_path: Path) -> None:
 
 @pytest.fixture
 def api() -> Iterator[TestClient]:
-    with TestClient(create_app(AppConfig())) as client:
+    with TestClient(create_app(isolated(), detector=OnePersonNoHelmet())) as client:
         client.app.state.detector = OnePersonNoHelmet()  # type: ignore[attr-defined]
         client.app.state.detector_error = None  # type: ignore[attr-defined]
         yield client

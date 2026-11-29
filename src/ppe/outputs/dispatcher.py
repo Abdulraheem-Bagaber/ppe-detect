@@ -123,7 +123,7 @@ class OutputWorker:
             )
             self.metrics.inc(f"outputs.{name}.retries")
             log.warning(
-                "%s: attempt %d for %s failed (%s); retry in %.0fs",
+                "%s: attempt %d for %s failed (%s); retry in %.1fs",
                 name,
                 attempt,
                 event.event_id,
@@ -164,6 +164,10 @@ class Dispatcher:
         self._counts_lock = threading.Lock()
         self._accepted = 0
         self._handed = 0
+
+    @property
+    def queue_depth(self) -> int:
+        return len(self._queue)
 
     @property
     def output_names(self) -> list[str]:

@@ -8,12 +8,14 @@ shell that launched it.
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
 from ppe.config import AppConfig, load_config
+from ppe.config.schema import StorageConfig
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,3 +55,30 @@ def repo_root() -> Path:
 def default_config() -> AppConfig:
     """The committed default configuration, as later phases will see it."""
     return load_config(REPO_ROOT / "configs" / "default.yaml")
+
+
+def isolated(config: AppConfig | None = None) -> AppConfig:
+    """The config with storage moved to a fresh temp folder.
+
+    The API now stores every event it sees, so a test app left on the default
+    storage paths would write into the developer's real data/events.db.
+    """
+    root = Path(tempfile.mkdtemp(prefix="ppe-test-"))
+    storage = StorageConfig(db_path=str(root / "events.db"), snapshot_dir=str(root / "events"))
+    return (config or AppConfig()).model_copy(update={"storage": storage})
+
+
+def _fingerprint(path: Path) -> tuple[bool, int, int]:
+    if not path.exists():
+        return (False, 0, 0)
+    stat = path.stat()
+    return (True, stat.st_size, stat.st_mtime_ns)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def real_event_store_untouched() -> Iterator[None]:
+    """Fail the run if any test wrote to the real event database."""
+    real = REPO_ROOT / "data" / "events.db"
+    before = _fingerprint(real)
+    yield
+    assert _fingerprint(real) == before, f"a test modified {real}; use tests.conftest.isolated()"

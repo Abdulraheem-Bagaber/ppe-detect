@@ -140,3 +140,5 @@ api:
   port: 8001
   max_upload_mb: 512
   return_annotated_frames: false
+  shutdown_timeout_s: 10.0      # then undelivered events stay pending in the outbox
+  # POST /cameras/{id}/start|stop need X-API-Key = PPE_API_KEY from .env

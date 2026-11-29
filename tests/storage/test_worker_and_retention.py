@@ -43,11 +43,11 @@ class SlowRecorder:
 class TestRecordingWorker:
     def test_submit_returns_at_once_even_when_storing_is_slow(self) -> None:
         recorder = SlowRecorder(delay_s=0.5)  # a very slow disk
-        worker = RecordingWorker(recorder, queue_size=4).start()  # type: ignore[arg-type]
+        worker = RecordingWorker(queue_size=4).start()
         frame, result, _ = frame_with_event()
         started = time.perf_counter()
         for _ in range(20):
-            worker.submit(frame, result)
+            worker.submit(recorder, frame, result)  # type: ignore[arg-type]
         assert time.perf_counter() - started < 0.1  # 20 frames, not 20 x 0.5 s
         worker.stop(timeout=0.1)
 
@@ -60,10 +60,11 @@ class TestRecordingWorker:
                 return super().record(*args)  # type: ignore[arg-type]
 
         metrics = Metrics()
-        worker = RecordingWorker(Blocked(), queue_size=3, metrics=metrics).start()  # type: ignore[arg-type]
+        recorder = Blocked()
+        worker = RecordingWorker(queue_size=3, metrics=metrics).start()
         frame, result, _ = frame_with_event()
         for _ in range(10):
-            worker.submit(frame, result)
+            worker.submit(recorder, frame, result)  # type: ignore[arg-type]
         # One job is being processed, three are queued, the rest were dropped.
         assert wait_for(lambda: metrics.get("storage.queue.dropped") >= 6)
         gate.set()
@@ -71,11 +72,12 @@ class TestRecordingWorker:
 
     def test_frames_without_events_are_not_queued(self) -> None:
         recorder = SlowRecorder()
-        worker = RecordingWorker(recorder, queue_size=4)  # type: ignore[arg-type]
+        worker = RecordingWorker(queue_size=4)
         frame, _, _ = frame_with_event()
         from ppe.pipeline.runner import FrameResult
 
         worker.submit(
+            recorder,  # type: ignore[arg-type]
             frame,
             FrameResult(frame_index=0, timestamp_s=0, detections=[], tracks=[], assessments=[]),
         )
@@ -84,15 +86,15 @@ class TestRecordingWorker:
     def test_stored_events_are_handed_on_and_errors_do_not_kill_it(self) -> None:
         handed: list[str] = []
         metrics = Metrics()
+        recorder = SlowRecorder(fail_first=True)
         worker = RecordingWorker(
-            SlowRecorder(fail_first=True),
             queue_size=8,
             on_stored=lambda e: handed.append(e.event_id),
             metrics=metrics,  # type: ignore[arg-type]
         ).start()
         frame, result, _ = frame_with_event()
         for _ in range(3):
-            worker.submit(frame, result)
+            worker.submit(recorder, frame, result)  # type: ignore[arg-type]
         worker.stop()
         assert metrics.get("storage.errors") == 1
         assert len(handed) == 2  # the worker carried on after the failure
@@ -107,10 +109,11 @@ class TestRecordingWorker:
                 seen.append(detected_at)
                 return []
 
-        worker = RecordingWorker(Spy(), queue_size=4).start()  # type: ignore[arg-type]
+        recorder = Spy()
+        worker = RecordingWorker(queue_size=4).start()
         frame, result, _ = frame_with_event()
         before = datetime.now(UTC)
-        worker.submit(frame, result)
+        worker.submit(recorder, frame, result)  # type: ignore[arg-type]
         worker.stop()
         assert seen and before <= seen[0] <= datetime.now(UTC)
 

@@ -372,6 +372,11 @@ class ApiConfig(_Base):
     port: int = Field(default=8001, gt=0, lt=65536)
     max_upload_mb: int = Field(default=512, gt=0)
     return_annotated_frames: bool = False
+    shutdown_timeout_s: float = Field(
+        default=10.0,
+        gt=0,
+        description="On shutdown, wait this long for queued events to be stored and delivered.",
+    )
 
 
 class AppConfig(BaseSettings):
