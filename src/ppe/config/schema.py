@@ -396,59 +396,6 @@ class DashboardConfig(_Base):
     )
 
 
-WHOLE_FRAME = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
-
-
-class GateConfig(_Base):
-    """One door: the camera that watches it, its zone, and its controller."""
-
-    id: str = Field(min_length=1)
-    camera_id: str = Field(min_length=1)
-    zone: list[tuple[float, float]] = Field(
-        default_factory=lambda: list(WHOLE_FRAME),
-        min_length=3,
-        description="Polygon in FRACTIONS of the frame (0-1), so it survives a resolution change.",
-    )
-    controller_url: str = "http://127.0.0.1:8002"
-
-    @model_validator(mode="after")
-    def _zone_in_frame(self) -> GateConfig:
-        if any(not (0 <= x <= 1 and 0 <= y <= 1) for x, y in self.zone):
-            msg = f"gate {self.id}: zone points must be fractions of the frame (0-1)"
-            raise ValueError(msg)
-        return self
-
-
-class GatePolicyConfig(_Base):
-    """When a door may open. Deliberately stricter than the alert thresholds."""
-
-    min_confidence: float = Field(
-        default=0.6,
-        ge=0.0,
-        le=1.0,
-        description="Person, helmet and vest must EACH be detected at least this confidently.",
-    )
-    hold_s: float = Field(
-        default=1.0, gt=0, description="Continuous seconds of all checks passing."
-    )
-    decision_timeout_s: float = Field(default=5.0, gt=0, description="No decision by then: DENY.")
-    command_ttl_s: float = Field(
-        default=2.0, gt=0, description="An OPEN command expires after this."
-    )
-    ack_timeout_s: float = Field(default=1.0, gt=0)
-
-
-class GateControllerConfig(_Base):
-    """The mock door controller (a separate service, `ppe gate-controller`)."""
-
-    gate_id: str = "gate-1"
-    host: str = "127.0.0.1"
-    port: int = Field(default=8002, gt=0, lt=65536)
-    relock_s: float = Field(
-        default=3.0, gt=0, description="The door locks itself again after this."
-    )
-
-
 class ApiConfig(_Base):
     host: str = "127.0.0.1"
     port: int = Field(default=8001, gt=0, lt=65536)
@@ -484,9 +431,6 @@ class AppConfig(BaseSettings):
     storage: StorageConfig = Field(default_factory=StorageConfig)
     outputs: OutputsConfig = Field(default_factory=OutputsConfig)
     dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
-    gates: list[GateConfig] = Field(default_factory=list)
-    gate_policy: GatePolicyConfig = Field(default_factory=GatePolicyConfig)
-    gate_controller: GateControllerConfig = Field(default_factory=GateControllerConfig)
     seed: int = Field(default=1337, description="Fixed everywhere for reproducibility.")
 
     @model_validator(mode="after")
@@ -501,15 +445,6 @@ class AppConfig(BaseSettings):
     def detection_fps(self, camera: CameraConfig) -> float:
         """The detection rate for one camera: its own override, else the global one."""
         return camera.max_fps if camera.max_fps is not None else self.detection.max_fps
-
-    @model_validator(mode="after")
-    def _gates_watch_known_cameras(self) -> AppConfig:
-        known = {camera.id for camera in self.cameras}
-        for gate in self.gates:
-            if gate.camera_id not in known:
-                msg = f"gate {gate.id!r} watches camera {gate.camera_id!r}, which is not configured"
-                raise ValueError(msg)
-        return self
 
     def camera(self, camera_id: str) -> CameraConfig:
         """Look a camera up by id. Raises KeyError with the valid ids listed."""

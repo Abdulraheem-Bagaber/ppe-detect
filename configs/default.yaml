@@ -143,29 +143,6 @@ outputs:
     timeout_s: 3.0
     template: "PPE {type} camera={camera_id} track={track_id} event={event_id}"
 
-gates:
-  # A mock badge-swipe door. Swipe -> the camera checks the gate zone ->
-  # OPEN only if exactly one person is there with helmet AND vest positively
-  # detected (gate_policy) for a continuous second. Anything else: DENY.
-  # Emergency egress must never depend on this system (see README).
-  - id: gate-1
-    camera_id: phone-rtsp
-    zone: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]   # fractions of the frame
-    controller_url: http://127.0.0.1:8002
-
-gate_policy:
-  min_confidence: 0.6           # person, helmet, vest each; alerts use 0.25
-  hold_s: 1.0                   # all checks must pass continuously this long
-  decision_timeout_s: 5.0       # no decision by then -> DENY
-  command_ttl_s: 2.0            # OPEN commands expire; never retried
-  ack_timeout_s: 1.0            # no ack from the controller -> DENY
-
-gate_controller:                # the mock door: `.\make.ps1 gate`
-  gate_id: gate-1
-  port: 8002
-  relock_s: 3.0                 # relocks itself after this
-  # Commands are signed with PPE_GATE_SECRET from .env (same HMAC as the webhook)
-
 dashboard:
   # Previews reuse the camera thread's latest frame and result; they never
   # run detection again. Smaller and lower quality than snapshots, on purpose.

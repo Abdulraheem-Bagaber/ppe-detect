@@ -114,9 +114,6 @@ class CameraWorker:
         # The newest (frame, result), for the dashboard's live view.
         self.latest: tuple[Frame, FrameResult] | None = None
         self.preview = Preview(config)
-        # Called with (frame, result) after every detection, on this camera's
-        # thread. Used by gate checks; must be quick.
-        self._listeners: list[Callable[[Frame, FrameResult], None]] = []
 
     # --- control ---------------------------------------------------------
 
@@ -205,8 +202,6 @@ class CameraWorker:
                 if frame.timestamp_s >= next_due:
                     result = pipeline.process_frame(frame.image, frame.index, frame.timestamp_s)
                     self.services.submit(recorder, frame.image, result)
-                    for listener in list(self._listeners):
-                        listener(frame.image, result)
                     self._detect_times.append(time.monotonic())
                     self.events += len(result.events)
                     # Keep to the schedule, but never try to "catch up" a backlog.
@@ -231,13 +226,6 @@ class CameraWorker:
         self.frames += 1
         self.last_frame_at = datetime.now(UTC)
         self.latest = (image, result)
-
-    def add_listener(self, listener: Callable[[Frame, FrameResult], None]) -> None:
-        self._listeners.append(listener)
-
-    def remove_listener(self, listener: Callable[[Frame, FrameResult], None]) -> None:
-        if listener in self._listeners:
-            self._listeners.remove(listener)
 
     # --- reporting -------------------------------------------------------
 

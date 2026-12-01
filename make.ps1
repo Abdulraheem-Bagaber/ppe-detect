@@ -111,7 +111,6 @@ $targets = [ordered]@{
     'broker-stop'  = 'Stop the Mosquitto broker'
     'mqtt-listen'  = 'Print events as they arrive over MQTT'
     'webhook-receiver' = 'Run a local webhook receiver on :9000 that checks signatures'
-    'gate'         = 'Run the mock door controller on :8002 (gate-1)'
     'clean'        = 'Remove caches and build artefacts'
 }
 
@@ -181,10 +180,6 @@ switch ($Target) {
     'broker-stop'  { docker compose -f docker/docker-compose.yml stop mosquitto; exit $LASTEXITCODE }
     'mqtt-listen'  { Invoke-Uv (@('run', '--extra', $script:Torch, 'python', 'scripts/mqtt_listen.py') + $Rest) }
     'webhook-receiver' { Invoke-Uv (@('run', '--extra', $script:Torch, 'python', 'scripts/webhook_receiver.py') + $Rest) }
-    'gate'         {
-        Invoke-Uv @('run', '--extra', $script:Torch, 'uvicorn', 'ppe.gate.controller:create_gate_app',
-            '--factory', '--host', '127.0.0.1', '--port', '8002')
-    }
     'clean'        {
         foreach ($p in @('.pytest_cache', '.mypy_cache', '.ruff_cache', 'htmlcov',
                          '.coverage', 'coverage.xml')) {
